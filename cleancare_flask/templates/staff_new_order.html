@@ -1,0 +1,100 @@
+{% extends 'staff_base.html' %}
+{% block title %}New Order — CleanCare{% endblock %}
+{% block page_title %}Create New Order{% endblock %}
+
+{% block content %}
+<div class="max-w-xl fade-in">
+    {% if order_id %}
+    <!-- Order Created Success -->
+    <div class="card p-6 space-y-5">
+        <div class="flex items-center gap-3 mb-2">
+            <div class="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center">
+                <i class="fa-solid fa-check text-green-400"></i>
+            </div>
+            <div>
+                <h2 class="font-bold text-green-400">Order Created!</h2>
+                <p class="text-xs text-white/40">Share the QR code or Order ID with the customer</p>
+            </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-xl px-4 py-3 flex items-center justify-between">
+            <div>
+                <div class="text-xs text-white/40 mb-0.5">Order ID</div>
+                <div class="font-mono font-bold text-indigo-300 text-lg">{{ order_id }}</div>
+            </div>
+            <div>
+                <div class="text-xs text-white/40 mb-0.5 text-right">Amount</div>
+                <div class="font-bold text-green-400 text-lg">₹{{ "%.0f"|format(amount) }}</div>
+            </div>
+        </div>
+
+        {% if qr_code %}
+        <div class="text-center">
+            <div class="text-xs text-white/40 mb-3 uppercase tracking-wider">Customer QR Code</div>
+            <div class="inline-block p-3 bg-white rounded-2xl shadow-lg">
+                <img src="data:image/png;base64,{{ qr_code }}" alt="QR Code" class="w-44 h-44">
+            </div>
+            <p class="text-xs text-white/30 mt-3">Customer can scan this to track & pay for their order</p>
+        </div>
+        {% endif %}
+
+        <div class="flex gap-3 pt-2">
+            <a href="{{ url_for('staff_new_order') }}"
+               class="btn-primary flex-1 justify-center py-2.5">
+                <i class="fa-solid fa-plus"></i> New Order
+            </a>
+            <a href="{{ url_for('staff_dashboard') }}"
+               class="btn-sm btn-indigo flex-1 justify-center py-2.5 text-sm">
+                <i class="fa-solid fa-table-list"></i> Dashboard
+            </a>
+        </div>
+    </div>
+
+    {% else %}
+    <!-- New Order Form -->
+    <div class="card p-6">
+        <h2 class="font-bold mb-5 flex items-center gap-2 text-white/90">
+            <i class="fa-solid fa-shirt text-indigo-400"></i> New Laundry Order
+        </h2>
+        <form method="POST" action="{{ url_for('staff_new_order') }}" class="space-y-4">
+            <div>
+                <label class="lbl">Customer Name</label>
+                <input type="text" name="customer_name" required placeholder="e.g. Priya Sharma"
+                    class="inp">
+            </div>
+            <div>
+                <label class="lbl">Phone Number</label>
+                <input type="tel" name="phone" required placeholder="e.g. 9876543210"
+                    class="inp">
+            </div>
+            <div>
+                <label class="lbl">Number of Items</label>
+                <input type="number" name="items_count" required min="1" placeholder="e.g. 5"
+                    class="inp" id="items_input" oninput="updateAmount()">
+            </div>
+
+            <!-- Live amount preview -->
+            <div class="bg-indigo-500/10 border border-indigo-500/20 rounded-xl px-4 py-3 flex items-center justify-between">
+                <span class="text-sm text-white/50">Estimated Amount</span>
+                <span class="font-bold text-indigo-300 text-lg" id="amount-preview">₹0.00</span>
+            </div>
+
+            <button type="submit" class="btn-primary w-full justify-center py-3 mt-2">
+                <i class="fa-solid fa-receipt"></i> Create Order & Generate QR
+            </button>
+        </form>
+    </div>
+
+    <p class="text-xs text-white/25 mt-4 text-center">Pricing: ₹49 per item · QR code for customer tracking & payment</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function updateAmount() {
+        const items = parseInt(document.getElementById('items_input').value) || 0;
+        document.getElementById('amount-preview').textContent = '₹' + (items * 49).toLocaleString('en-IN', {minimumFractionDigits:2});
+    }
+</script>
+{% endblock %}

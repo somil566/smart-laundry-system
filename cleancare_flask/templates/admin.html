@@ -1,0 +1,148 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="fade-in space-y-6">
+    <div
+        class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div>
+            <h1 class="text-2xl font-bold text-primary-navy flex items-center gap-2">
+                <i class="fa-solid fa-table-list text-blue-600"></i> Order Management
+            </h1>
+            <p class="text-slate-500 mt-1">Manage orders, update statuses, and collect payments.</p>
+        </div>
+        <a href="{{ url_for('new_order') }}"
+            class="bg-primary-navy hover:bg-slate-800 text-white font-semibold py-2.5 px-5 rounded-xl transition-all shadow-sm flex items-center gap-2">
+            <i class="fa-solid fa-plus"></i> Create Order
+        </a>
+    </div>
+
+    <!-- Analytics Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+            <p class="text-sm font-medium text-slate-500 mb-1">Total Orders</p>
+            <p class="text-2xl font-bold text-primary-navy">{{ analytics.total }}</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+            <p class="text-sm font-medium text-slate-500 mb-1">In Progress</p>
+            <p class="text-2xl font-bold text-blue-600">{{ analytics.in_progress }}</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+            <p class="text-sm font-medium text-slate-500 mb-1">Ready for Pickup</p>
+            <p class="text-2xl font-bold text-purple-600">{{ analytics.ready }}</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+            <p class="text-sm font-medium text-slate-500 mb-1">Delivered</p>
+            <p class="text-2xl font-bold text-green-600">{{ analytics.delivered }}</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 col-span-2 md:col-span-1">
+            <p class="text-sm font-medium text-slate-500 mb-1 flex items-center gap-1">
+                <i class="fa-solid fa-dollar-sign text-green-500"></i> Revenue Collected
+            </p>
+            <p class="text-2xl font-bold text-green-600">${{ analytics.revenue }}</p>
+        </div>
+    </div>
+
+    <!-- Active Orders Table -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr
+                        class="bg-slate-50 text-slate-500 text-sm uppercase tracking-wider font-semibold border-b border-slate-200">
+                        <th class="py-4 px-5 font-mono">Order ID</th>
+                        <th class="py-4 px-5">Customer</th>
+                        <th class="py-4 px-5">Phone</th>
+                        <th class="py-4 px-5 text-center">Items</th>
+                        <th class="py-4 px-5 text-center">Amount</th>
+                        <th class="py-4 px-5">Status</th>
+                        <th class="py-4 px-5">Payment</th>
+                        <th class="py-4 px-5">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-700">
+                    {% for order in orders %}
+                    <tr class="hover:bg-slate-50/50 transition-colors" id="row-{{ order.id }}">
+                        <td class="py-4 px-5 font-mono font-bold text-sm">{{ order.id }}</td>
+                        <td class="py-4 px-5">
+                            <div class="font-medium text-slate-900">{{ order.customer_name }}</div>
+                            <div class="text-xs text-slate-400">{{ order.created_at[:10] }}</div>
+                        </td>
+                        <td class="py-4 px-5 text-sm">{{ order.phone }}</td>
+                        <td class="py-4 px-5 text-center">
+                            <span class="bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full text-sm font-semibold">
+                                {{ order.items_count }}
+                            </span>
+                        </td>
+                        <td class="py-4 px-5 text-center font-semibold text-slate-700">
+                            ${{ "%.2f"|format(order.amount) }}
+                        </td>
+                        <td class="py-4 px-5">
+                            <span
+                                data-order-badge="{{ order.id }}"
+                                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold
+                                    {% if order.status == 'Delivered' %}bg-green-100 text-green-700
+                                    {% elif order.status == 'Ready for Pickup' %}bg-purple-100 text-purple-700
+                                    {% else %}bg-blue-100 text-blue-700{% endif %}">
+                                {% if order.status == 'Delivered' %}<i class="fa-solid fa-check"></i>
+                                {% elif order.status == 'Ready for Pickup' %}<i class="fa-solid fa-box"></i>
+                                {% else %}<i class="fa-solid fa-spinner fa-spin"></i>{% endif %}
+                                {{ order.status }}
+                            </span>
+                        </td>
+                        <td class="py-4 px-5">
+                            <span
+                                data-pay-badge="{{ order.id }}"
+                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold
+                                    {% if order.payment_status == 'Paid' %}bg-green-100 text-green-700{% else %}bg-amber-100 text-amber-700{% endif %}">
+                                {% if order.payment_status == 'Paid' %}
+                                    <i class="fa-solid fa-check-circle"></i> Paid
+                                {% else %}
+                                    <i class="fa-solid fa-clock"></i> Unpaid
+                                {% endif %}
+                            </span>
+                        </td>
+                        <td class="py-4 px-5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <!-- Next Status Button -->
+                                {% if order.status != 'Delivered' %}
+                                <form method="POST" action="{{ url_for('update_order', order_id=order.id) }}">
+                                    <button type="submit" name="new_status" value=""
+                                        class="bg-primary-navy hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap">
+                                        Next <i class="fa-solid fa-caret-right ml-1"></i>
+                                    </button>
+                                </form>
+                                {% else %}
+                                <span class="text-slate-400 text-sm"><i class="fa-solid fa-check-double"></i> Done</span>
+                                {% endif %}
+
+                                <!-- Pay Now Button -->
+                                {% if order.payment_status != 'Paid' %}
+                                <a href="{{ url_for('pay', order_id=order.id) }}"
+                                    data-pay-btn="{{ order.id }}"
+                                    class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1">
+                                    <i class="fa-solid fa-credit-card"></i> Pay ${{ "%.2f"|format(order.amount) }}
+                                </a>
+                                {% else %}
+                                <span class="text-green-600 text-sm font-medium" data-pay-btn="{{ order.id }}">
+                                    <i class="fa-solid fa-circle-check"></i> Paid
+                                </span>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="py-12 text-center text-slate-500">
+                            <div class="text-4xl mb-4 text-slate-300"><i class="fa-solid fa-inbox"></i></div>
+                            <p class="text-lg">No active orders</p>
+                            <a href="{{ url_for('new_order') }}"
+                                class="text-blue-600 hover:underline mt-2 inline-block">Create the first one</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,419 @@
+import sqlite3
+import random
+import qrcode
+import base64
+import hmac
+import hashlib
+import razorpay
+from io import BytesIO
+from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
+from flask_socketio import SocketIO, emit
+
+app = Flask(__name__)
+app.secret_key = 'cleancare_super_secret_2024'
+DB_PATH = 'cleancare.db'
+
+# ---------------------------------------------------------------------------
+# Razorpay Configuration
+# Sign up FREE at https://dashboard.razorpay.com → Settings → API Keys
+# Supports UPI, Cards, NetBanking, Wallets — 100% Indian gateway
+# ---------------------------------------------------------------------------
+RAZORPAY_KEY_ID     = 'rzp_test_YOUR_KEY_ID_HERE'
+RAZORPAY_KEY_SECRET = 'YOUR_KEY_SECRET_HERE'
+
+razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
+
+# ₹49 per item
+PRICE_PER_ITEM_INR = 49
+
+# Flask-SocketIO
+socketio = SocketIO(app, async_mode='eventlet', cors_allowed_origins='*')
+
+STATUS_STEPS = ['Received', 'Washing', 'Drying', 'Ironing', 'Ready for Pickup', 'Delivered']
+
+MACHINE_STATUSES = ['Operational', 'Under Maintenance', 'Offline']
+MACHINE_TYPES    = ['Washing Machine', 'Dryer', 'Steam Iron Press', 'Dry Cleaning', 'Folding Station', 'Other']
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def log_audit(conn, action, details):
+    conn.execute('INSERT INTO audit_logs (action, details) VALUES (?, ?)', (action, details))
+
+def staff_required(fn):
+    """Decorator: redirect to staff login if not authenticated."""
+    from functools import wraps
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if 'user_id' not in session:
+            flash('Please log in to continue.', 'error')
+            return redirect(url_for('staff_login'))
+        return fn(*args, **kwargs)
+    return wrapper
+
+def admin_required(fn):
+    """Decorator: redirect if not admin."""
+    from functools import wraps
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if session.get('role') != 'admin':
+            flash('Access denied. Admins only.', 'error')
+            return redirect(url_for('staff_dashboard'))
+        return fn(*args, **kwargs)
+    return wrapper
+
+# ---------------------------------------------------------------------------
+# CUSTOMER PORTAL
+# ---------------------------------------------------------------------------
+
+@app.route('/', methods=['GET', 'POST'])
+def index():
+    order, updates, qr_base64 = None, [], None
+    order_id = request.form.get('order_id', request.args.get('order_id', '')).strip()
+    if order_id:
+        conn = get_db()
+        row = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,)).fetchone()
+        if row:
+            order = dict(row)
+            updates = [dict(u) for u in conn.execute(
+                'SELECT * FROM order_updates WHERE order_id = ? ORDER BY timestamp DESC', (order_id,)
+            ).fetchall()]
+            qr_url = url_for('index', _external=True) + f'?order_id={order_id}'
+            buf = BytesIO()
+            qrcode.make(qr_url).save(buf, format='PNG')
+            qr_base64 = base64.b64encode(buf.getvalue()).decode()
+        else:
+            flash('Order not found. Please check the ID and try again.', 'error')
+        conn.close()
+    return render_template('index.html', order=order, updates=updates,
+                           status_steps=STATUS_STEPS, qr_code=qr_base64)
+
+# ---------------------------------------------------------------------------
+# PAYMENT ROUTES — Razorpay (Customer only, 100% India-native)
+# ---------------------------------------------------------------------------
+
+@app.route('/pay/<order_id>')
+def pay(order_id):
+    """Creates a Razorpay order and shows the checkout page."""
+    conn = get_db()
+    order = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,)).fetchone()
+    conn.close()
+    if not order:
+        flash('Order not found.', 'error')
+        return redirect(url_for('index'))
+    if order['payment_status'] == 'Paid':
+        flash('This order is already paid.', 'info')
+        return redirect(url_for('index') + f'?order_id={order_id}')
+
+    amount_paise = int(order['amount'] * 100)  # Razorpay requires paise (₹1 = 100 paise)
+
+    try:
+        rz_order = razorpay_client.order.create({
+            'amount':   amount_paise,
+            'currency': 'INR',
+            'receipt':  order_id,
+            'notes':    {
+                'order_id':       order_id,
+                'customer_name':  order['customer_name'],
+            }
+        })
+        return render_template(
+            'payment_checkout.html',
+            order=dict(order),
+            rz_order_id=rz_order['id'],
+            key_id=RAZORPAY_KEY_ID
+        )
+    except Exception as e:
+        # If keys not yet configured, show instructions page
+        if 'rzp_test_YOUR_KEY' in RAZORPAY_KEY_ID:
+            return render_template('payment_setup.html', order=dict(order))
+        flash(f'Payment error: {str(e)}', 'error')
+        return redirect(url_for('index') + f'?order_id={order_id}')
+
+
+@app.route('/payment-verify/<order_id>', methods=['POST'])
+def payment_verify(order_id):
+    """Verifies Razorpay payment signature (HMAC-SHA256) and marks order paid."""
+    try:
+        params = {
+            'razorpay_order_id':   request.form['razorpay_order_id'],
+            'razorpay_payment_id': request.form['razorpay_payment_id'],
+            'razorpay_signature':  request.form['razorpay_signature'],
+        }
+        razorpay_client.utility.verify_payment_signature(params)
+
+        # Signature valid — mark as paid
+        conn = get_db()
+        order = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,)).fetchone()
+        if order and order['payment_status'] != 'Paid':
+            conn.execute('UPDATE orders SET payment_status = ? WHERE id = ?', ('Paid', order_id))
+            conn.execute(
+                'INSERT INTO payments (order_id, stripe_session_id, amount, status) VALUES (?, ?, ?, ?)',
+                (order_id, params['razorpay_payment_id'], order['amount'], 'paid')
+            )
+            log_audit(conn, 'PAYMENT_RECEIVED',
+                      f"₹{order['amount']} via Razorpay ({params['razorpay_payment_id']}) for {order_id}")
+            conn.commit()
+            socketio.emit('payment_confirmed', {
+                'order_id': order_id,
+                'amount':   order['amount'],
+                'customer': order['customer_name']
+            })
+        conn.close()
+        return redirect(url_for('payment_success', order_id=order_id))
+
+    except razorpay.errors.SignatureVerificationError:
+        flash('Payment verification failed. Please contact support.', 'error')
+        return redirect(url_for('index') + f'?order_id={order_id}')
+    except Exception as e:
+        flash(f'Payment error: {str(e)}', 'error')
+        return redirect(url_for('index') + f'?order_id={order_id}')
+
+
+@app.route('/payment-success/<order_id>')
+def payment_success(order_id):
+    return render_template('payment_success.html', order_id=order_id)
+
+
+@app.route('/payment-cancel/<order_id>')
+def payment_cancel(order_id):
+    return render_template('payment_cancel.html', order_id=order_id)
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Auth
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/login', methods=['GET', 'POST'])
+def staff_login():
+    if 'user_id' in session:
+        return redirect(url_for('staff_dashboard'))
+    if request.method == 'POST':
+        username = request.form['username']
+        password = request.form['password']
+        conn = get_db()
+        user = conn.execute(
+            'SELECT * FROM users WHERE username = ? AND password = ?', (username, password)
+        ).fetchone()
+        conn.close()
+        if user:
+            session['user_id'] = user['id']
+            session['username'] = user['username']
+            session['role'] = user['role']
+            return redirect(url_for('staff_dashboard'))
+        flash('Invalid credentials.', 'error')
+    return render_template('staff_login.html')
+
+@app.route('/staff/logout')
+def staff_logout():
+    session.clear()
+    return redirect(url_for('staff_login'))
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Dashboard
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/dashboard')
+@staff_required
+def staff_dashboard():
+    conn = get_db()
+    orders = conn.execute('SELECT * FROM orders ORDER BY created_at DESC').fetchall()
+    total   = len(orders)
+    in_prog = sum(1 for o in orders if o['status'] not in ['Delivered', 'Ready for Pickup'])
+    ready   = sum(1 for o in orders if o['status'] == 'Ready for Pickup')
+    delivered = sum(1 for o in orders if o['status'] == 'Delivered')
+    revenue = sum(o['amount'] for o in orders if o['payment_status'] == 'Paid')
+
+    machines = conn.execute('SELECT * FROM machinery ORDER BY name').fetchall()
+    mach_ok  = sum(1 for m in machines if m['status'] == 'Operational')
+    mach_mnt = sum(1 for m in machines if m['status'] == 'Under Maintenance')
+    mach_off = sum(1 for m in machines if m['status'] == 'Offline')
+    conn.close()
+
+    return render_template('staff_dashboard.html',
+        orders=orders, status_steps=STATUS_STEPS,
+        analytics={
+            'total': total, 'in_progress': in_prog, 'ready': ready,
+            'delivered': delivered, 'revenue': round(revenue, 2)
+        },
+        machines=machines,
+        mach_stats={'ok': mach_ok, 'maintenance': mach_mnt, 'offline': mach_off}
+    )
+
+@app.route('/staff/new-order', methods=['GET', 'POST'])
+@staff_required
+def staff_new_order():
+    if request.method == 'POST':
+        customer_name = request.form['customer_name']
+        phone         = request.form['phone']
+        items_count   = int(request.form['items_count'])
+        amount        = round(items_count * PRICE_PER_ITEM_INR, 2)
+
+        random_num = random.randint(10000, 99999)
+        order_id   = f'LD-{random_num:05d}'
+        conn = get_db()
+        while conn.execute('SELECT id FROM orders WHERE id = ?', (order_id,)).fetchone():
+            order_id = f'LD-{random.randint(10000,99999):05d}'
+
+        conn.execute(
+            'INSERT INTO orders (id, customer_name, phone, items_count, status, amount, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (order_id, customer_name, phone, items_count, 'Received', amount, 'Unpaid')
+        )
+        conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, 'Received'))
+        conn.commit()
+        conn.close()
+
+        qr_url = url_for('index', _external=True) + f'?order_id={order_id}'
+        buf = BytesIO()
+        qrcode.make(qr_url).save(buf, format='PNG')
+        qr_base64 = base64.b64encode(buf.getvalue()).decode()
+
+        socketio.emit('new_order', {'order_id': order_id, 'customer': customer_name, 'amount': amount})
+        flash(f'Order {order_id} created! Amount: ₹{amount:.2f}', 'success')
+        return render_template('staff_new_order.html', qr_code=qr_base64, order_id=order_id, amount=amount)
+    return render_template('staff_new_order.html')
+
+@app.route('/staff/update-order/<order_id>', methods=['POST'])
+@staff_required
+def staff_update_order(order_id):
+    new_status = request.form.get('new_status')
+    if not new_status:
+        conn = get_db()
+        order = conn.execute('SELECT status FROM orders WHERE id = ?', (order_id,)).fetchone()
+        if order and order['status'] in STATUS_STEPS:
+            idx = STATUS_STEPS.index(order['status'])
+            if idx < len(STATUS_STEPS) - 1:
+                new_status = STATUS_STEPS[idx + 1]
+        conn.close()
+    if new_status and new_status in STATUS_STEPS:
+        conn = get_db()
+        conn.execute('UPDATE orders SET status = ? WHERE id = ?', (new_status, order_id))
+        conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, new_status))
+        log_audit(conn, 'UPDATE_STATUS',
+                  f"Order {order_id} → {new_status} by {session.get('username')}")
+        conn.commit()
+        conn.close()
+        flash(f'Order {order_id} updated to {new_status}', 'success')
+        socketio.emit('status_update', {
+            'order_id': order_id, 'new_status': new_status,
+            'updated_by': session.get('username', 'Staff')
+        })
+    return redirect(url_for('staff_dashboard'))
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Machinery Management
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/machinery')
+@staff_required
+def staff_machinery():
+    conn = get_db()
+    machines = conn.execute('SELECT * FROM machinery ORDER BY type, name').fetchall()
+    conn.close()
+    return render_template('staff_machinery.html',
+                           machines=machines,
+                           machine_statuses=MACHINE_STATUSES,
+                           machine_types=MACHINE_TYPES)
+
+@app.route('/staff/machinery/add', methods=['POST'])
+@staff_required
+def staff_machinery_add():
+    name         = request.form['name'].strip()
+    mtype        = request.form['type']
+    status       = request.form['status']
+    last_service = request.form.get('last_service') or None
+    notes        = request.form.get('notes', '').strip()
+    conn = get_db()
+    conn.execute(
+        'INSERT INTO machinery (name, type, status, last_service, notes) VALUES (?, ?, ?, ?, ?)',
+        (name, mtype, status, last_service, notes)
+    )
+    log_audit(conn, 'MACHINE_ADD', f"Added machine: {name} ({mtype})")
+    conn.commit()
+    conn.close()
+    flash(f'Machine "{name}" added successfully.', 'success')
+    return redirect(url_for('staff_machinery'))
+
+@app.route('/staff/machinery/update/<int:machine_id>', methods=['POST'])
+@staff_required
+def staff_machinery_update(machine_id):
+    new_status   = request.form['status']
+    last_service = request.form.get('last_service') or None
+    notes        = request.form.get('notes', '').strip()
+    conn = get_db()
+    conn.execute(
+        'UPDATE machinery SET status = ?, last_service = ?, notes = ? WHERE id = ?',
+        (new_status, last_service, notes, machine_id)
+    )
+    log_audit(conn, 'MACHINE_UPDATE', f"Machine #{machine_id} status → {new_status}")
+    conn.commit()
+    conn.close()
+    flash('Machine updated.', 'success')
+    return redirect(url_for('staff_machinery'))
+
+@app.route('/staff/machinery/delete/<int:machine_id>', methods=['POST'])
+@staff_required
+@admin_required
+def staff_machinery_delete(machine_id):
+    conn = get_db()
+    machine = conn.execute('SELECT name FROM machinery WHERE id = ?', (machine_id,)).fetchone()
+    conn.execute('DELETE FROM machinery WHERE id = ?', (machine_id,))
+    log_audit(conn, 'MACHINE_DELETE', f"Deleted machine: {machine['name'] if machine else machine_id}")
+    conn.commit()
+    conn.close()
+    flash('Machine deleted.', 'success')
+    return redirect(url_for('staff_machinery'))
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Admin only (Roles, Audit Logs)
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/roles')
+@staff_required
+@admin_required
+def staff_roles():
+    conn = get_db()
+    users = conn.execute('SELECT id, username, role FROM users').fetchall()
+    conn.close()
+    return render_template('roles.html', users=users)
+
+@app.route('/staff/audit-logs')
+@staff_required
+@admin_required
+def staff_audit_logs():
+    conn = get_db()
+    logs = conn.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 100').fetchall()
+    conn.close()
+    return render_template('audit.html', logs=logs)
+
+# ---------------------------------------------------------------------------
+# Legacy route redirects (keep old URLs working)
+# ---------------------------------------------------------------------------
+
+@app.route('/login')
+def login():
+    return redirect(url_for('staff_login'))
+
+@app.route('/admin')
+def admin():
+    return redirect(url_for('staff_dashboard'))
+
+# ---------------------------------------------------------------------------
+# SocketIO
+# ---------------------------------------------------------------------------
+
+@socketio.on('connect')
+def handle_connect():
+    emit('connected', {'message': 'Real-time active!'})
+
+# ---------------------------------------------------------------------------
+# Run
+# ---------------------------------------------------------------------------
+
+if __name__ == '__main__':
+    socketio.run(app, debug=True, port=5001, use_reloader=False)

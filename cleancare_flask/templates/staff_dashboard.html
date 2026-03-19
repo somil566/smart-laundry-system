@@ -1,0 +1,139 @@
+{% extends 'staff_base.html' %}
+{% block title %}Staff Dashboard — CleanCare{% endblock %}
+{% block page_title %}Order Dashboard{% endblock %}
+
+{% block content %}
+<div class="space-y-6 fade-in">
+
+    <!-- Analytics Row -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+        {% set stats = [
+            (analytics.total,    'Total Orders',      'fa-layer-group',     '#818cf8'),
+            (analytics.in_progress,'In Progress',     'fa-spinner',         '#60a5fa'),
+            (analytics.ready,    'Ready for Pickup',  'fa-box',             '#c084fc'),
+            (analytics.delivered,'Delivered',         'fa-check-double',    '#4ade80'),
+        ] %}
+        {% for val, label, icon, color in stats %}
+        <div class="stat-card">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-white/40 font-medium">{{ label }}</span>
+                <i class="fa-solid {{ icon }}" style="color:{{ color }};font-size:.9rem"></i>
+            </div>
+            <div class="text-2xl font-black" style="color:{{ color }}">{{ val }}</div>
+        </div>
+        {% endfor %}
+        <div class="stat-card col-span-2 md:col-span-1">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs text-white/40 font-medium">Revenue Collected</span>
+                <i class="fa-solid fa-indian-rupee-sign text-green-400" style="font-size:.9rem"></i>
+            </div>
+            <div class="text-2xl font-black text-green-400">₹{{ analytics.revenue }}</div>
+        </div>
+    </div>
+
+    <!-- Machinery Health Strip -->
+    <div class="card px-5 py-3 flex items-center gap-6 flex-wrap">
+        <span class="text-xs text-white/40 font-semibold uppercase tracking-wider flex items-center gap-2">
+            <i class="fa-solid fa-gears"></i> Machinery Status
+        </span>
+        <div class="flex items-center gap-1.5 text-sm">
+            <span class="w-2 h-2 rounded-full bg-green-400"></span>
+            <span class="text-green-400 font-bold">{{ mach_stats.ok }}</span>
+            <span class="text-white/40">Operational</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-sm">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span class="text-amber-400 font-bold">{{ mach_stats.maintenance }}</span>
+            <span class="text-white/40">Maintenance</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-sm">
+            <span class="w-2 h-2 rounded-full bg-red-400"></span>
+            <span class="text-red-400 font-bold">{{ mach_stats.offline }}</span>
+            <span class="text-white/40">Offline</span>
+        </div>
+        <a href="{{ url_for('staff_machinery') }}" class="ml-auto btn-sm btn-indigo">
+            <i class="fa-solid fa-arrow-right text-xs"></i> Manage
+        </a>
+    </div>
+
+    <!-- Orders Table -->
+    <div class="card overflow-hidden">
+        <div class="px-5 py-4 border-b border-white/5 flex items-center justify-between">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+                <i class="fa-solid fa-table-list text-indigo-400"></i> All Orders
+            </h2>
+            <a href="{{ url_for('staff_new_order') }}" class="btn-primary text-xs py-1.5 px-3">
+                <i class="fa-solid fa-plus"></i> New Order
+            </a>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead>
+                    <tr class="text-left bg-white/[0.02]">
+                        <th>Order ID</th>
+                        <th>Customer</th>
+                        <th>Phone</th>
+                        <th class="text-center">Items</th>
+                        <th class="text-right">Amount</th>
+                        <th>Status</th>
+                        <th>Payment</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in orders %}
+                    <tr>
+                        <td class="font-mono font-bold text-indigo-300 text-xs">{{ o.id }}</td>
+                        <td>
+                            <div class="font-medium text-white/90">{{ o.customer_name }}</div>
+                            <div class="text-xs text-white/30">{{ o.created_at[:10] }}</div>
+                        </td>
+                        <td class="text-white/50">{{ o.phone }}</td>
+                        <td class="text-center">
+                            <span class="bg-white/5 border border-white/10 px-2 py-0.5 rounded-full text-xs">{{ o.items_count }}</span>
+                        </td>
+                        <td class="text-right font-semibold text-white/90">₹{{ "%.0f"|format(o.amount) }}</td>
+                        <td>
+                            <span data-order-badge="{{ o.id }}"
+                                class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+                                {% if o.status == 'Delivered' %}badge-delivered
+                                {% elif o.status == 'Ready for Pickup' %}badge-ready
+                                {% elif o.status == 'Ironing' %}badge-ironing
+                                {% elif o.status == 'Drying' %}badge-drying
+                                {% elif o.status == 'Washing' %}badge-washing
+                                {% else %}badge-received{% endif %}">
+                                {{ o.status }}
+                            </span>
+                        </td>
+                        <td>
+                            <span data-pay-badge="{{ o.id }}"
+                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold
+                                {% if o.payment_status == 'Paid' %}badge-paid{% else %}badge-unpaid{% endif %}">
+                                {% if o.payment_status == 'Paid' %}✓{% else %}<i class="fa-solid fa-clock" style="font-size:.65rem"></i>{% endif %}
+                                {{ o.payment_status }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if o.status != 'Delivered' %}
+                            <form method="POST" action="{{ url_for('staff_update_order', order_id=o.id) }}" class="inline">
+                                <button type="submit" name="new_status" value="" class="btn-sm btn-indigo">
+                                    Next <i class="fa-solid fa-caret-right"></i>
+                                </button>
+                            </form>
+                            {% else %}
+                            <span class="text-xs text-white/25 flex items-center gap-1"><i class="fa-solid fa-check-double"></i> Done</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center py-12 text-white/30">
+                        <i class="fa-solid fa-inbox text-3xl mb-3 block"></i> No orders yet.
+                        <a href="{{ url_for('staff_new_order') }}" class="text-indigo-400 hover:underline ml-1">Create one now.</a>
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

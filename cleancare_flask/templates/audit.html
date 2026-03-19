@@ -1,0 +1,44 @@
+{% extends 'staff_base.html' %}
+{% block title %}Audit Logs — CleanCare{% endblock %}
+{% block page_title %}Audit Logs{% endblock %}
+
+{% block content %}
+<div class="fade-in">
+    <div class="card overflow-hidden">
+        <div class="px-5 py-4 border-b border-white/5">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+                <i class="fa-solid fa-clipboard-list text-indigo-400"></i>
+                Recent Audit Events <span class="text-white/25 font-normal">(last 100)</span>
+            </h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead><tr class="bg-white/[0.02] text-left">
+                    <th>Time</th><th>Action</th><th>Details</th>
+                </tr></thead>
+                <tbody>
+                    {% for log in logs %}
+                    <tr>
+                        <td class="text-white/40 text-xs font-mono whitespace-nowrap">{{ log.timestamp }}</td>
+                        <td>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold
+                                {% if 'PAYMENT' in log.action %}badge-paid
+                                {% elif 'DELETE' in log.action %}badge-offline
+                                {% elif 'MACHINE' in log.action %}badge-maintenance
+                                {% else %}badge-received{% endif %}">
+                                {{ log.action }}
+                            </span>
+                        </td>
+                        <td class="text-white/60 text-sm">{{ log.details }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="3" class="text-center py-12 text-white/30">
+                        <i class="fa-solid fa-clipboard-list text-3xl mb-3 block"></i> No audit logs yet.
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

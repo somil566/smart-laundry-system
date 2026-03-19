@@ -1,0 +1,183 @@
+{% extends 'staff_base.html' %}
+{% block title %}Machinery — CleanCare{% endblock %}
+{% block page_title %}Machinery Management{% endblock %}
+
+{% block content %}
+<div class="space-y-6 fade-in">
+
+    <!-- Status Overview -->
+    <div class="grid grid-cols-3 gap-3">
+        {% set mach_counts = {'Operational':0, 'Under Maintenance':0, 'Offline':0} %}
+        {% for m in machines %}{% set _ = mach_counts.update({m.status: mach_counts.get(m.status,0)+1}) %}{% endfor %}
+        <div class="stat-card border-l-2 border-green-400">
+            <div class="text-xs text-white/40 mb-1">Operational</div>
+            <div class="text-2xl font-black text-green-400">{{ mach_counts['Operational'] }}</div>
+        </div>
+        <div class="stat-card border-l-2 border-amber-400">
+            <div class="text-xs text-white/40 mb-1">Maintenance</div>
+            <div class="text-2xl font-black text-amber-400">{{ mach_counts['Under Maintenance'] }}</div>
+        </div>
+        <div class="stat-card border-l-2 border-red-400">
+            <div class="text-xs text-white/40 mb-1">Offline</div>
+            <div class="text-2xl font-black text-red-400">{{ mach_counts['Offline'] }}</div>
+        </div>
+    </div>
+
+    <!-- Machines Grid -->
+    <div class="card overflow-hidden">
+        <div class="px-5 py-4 border-b border-white/5 flex items-center justify-between">
+            <h2 class="font-bold text-sm flex items-center gap-2">
+                <i class="fa-solid fa-gears text-indigo-400"></i> All Machines
+            </h2>
+            <button onclick="document.getElementById('add-modal').classList.remove('hidden')"
+                class="btn-primary text-xs py-1.5 px-3">
+                <i class="fa-solid fa-plus"></i> Add Machine
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full">
+                <thead>
+                    <tr class="bg-white/[0.02] text-left">
+                        <th>#</th>
+                        <th>Machine Name</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Last Service</th>
+                        <th>Notes</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in machines %}
+                    <tr>
+                        <td class="text-white/30 font-mono text-xs">{{ m.id }}</td>
+                        <td class="font-semibold text-white/90">{{ m.name }}</td>
+                        <td class="text-white/50 text-xs">{{ m.type }}</td>
+                        <td>
+                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold
+                                {% if m.status == 'Operational' %}badge-operational
+                                {% elif m.status == 'Under Maintenance' %}badge-maintenance
+                                {% else %}badge-offline{% endif %}">
+                                {% if m.status == 'Operational' %}<i class="fa-solid fa-circle" style="font-size:.5rem"></i>
+                                {% elif m.status == 'Under Maintenance' %}<i class="fa-solid fa-wrench" style="font-size:.6rem"></i>
+                                {% else %}<i class="fa-solid fa-power-off" style="font-size:.6rem"></i>{% endif %}
+                                {{ m.status }}
+                            </span>
+                        </td>
+                        <td class="text-white/50 text-xs">{{ m.last_service or '—' }}</td>
+                        <td class="text-white/40 text-xs max-w-[160px] truncate">{{ m.notes or '—' }}</td>
+                        <td>
+                            <div class="flex gap-1.5">
+                                <button onclick="openEditModal({{ m.id }}, '{{ m.status }}', '{{ m.last_service or '' }}', `{{ m.notes or '' }}`)"
+                                    class="btn-sm btn-indigo">
+                                    <i class="fa-solid fa-pen" style="font-size:.65rem"></i> Edit
+                                </button>
+                                {% if session.get('role') == 'admin' %}
+                                <form method="POST" action="{{ url_for('staff_machinery_delete', machine_id=m.id) }}"
+                                    onsubmit="return confirm('Delete {{ m.name }}?')">
+                                    <button type="submit" class="btn-sm btn-red">
+                                        <i class="fa-solid fa-trash" style="font-size:.65rem"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="text-center py-12 text-white/30">
+                        <i class="fa-solid fa-gears text-3xl mb-3 block"></i>
+                        No machines added yet.
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ===== ADD MACHINE MODAL ===== -->
+<div id="add-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-6">
+        <div class="flex items-center justify-between mb-5">
+            <h3 class="font-bold flex items-center gap-2"><i class="fa-solid fa-plus text-indigo-400"></i> Add Machine</h3>
+            <button onclick="document.getElementById('add-modal').classList.add('hidden')"
+                class="text-white/40 hover:text-white text-xl leading-none">×</button>
+        </div>
+        <form method="POST" action="{{ url_for('staff_machinery_add') }}" class="space-y-4">
+            <div>
+                <label class="lbl">Machine Name</label>
+                <input type="text" name="name" required placeholder="e.g. Washer 3" class="inp">
+            </div>
+            <div>
+                <label class="lbl">Type</label>
+                <select name="type" required class="inp">
+                    {% for t in machine_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="lbl">Status</label>
+                <select name="status" class="inp">
+                    {% for s in machine_statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="lbl">Last Service Date</label>
+                <input type="date" name="last_service" class="inp">
+            </div>
+            <div>
+                <label class="lbl">Notes (optional)</label>
+                <textarea name="notes" rows="2" placeholder="Any relevant notes..." class="inp resize-none"></textarea>
+            </div>
+            <div class="flex gap-3 pt-1">
+                <button type="submit" class="btn-primary flex-1 justify-center py-2.5">Add Machine</button>
+                <button type="button" onclick="document.getElementById('add-modal').classList.add('hidden')"
+                    class="btn-sm btn-indigo flex-1 justify-center py-2.5 text-sm">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ===== EDIT MACHINE MODAL ===== -->
+<div id="edit-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-6">
+        <div class="flex items-center justify-between mb-5">
+            <h3 class="font-bold flex items-center gap-2"><i class="fa-solid fa-pen text-indigo-400"></i> Update Machine</h3>
+            <button onclick="document.getElementById('edit-modal').classList.add('hidden')"
+                class="text-white/40 hover:text-white text-xl leading-none">×</button>
+        </div>
+        <form id="edit-form" method="POST" action="" class="space-y-4">
+            <div>
+                <label class="lbl">Status</label>
+                <select name="status" id="edit-status" class="inp">
+                    {% for s in machine_statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="lbl">Last Service Date</label>
+                <input type="date" name="last_service" id="edit-service" class="inp">
+            </div>
+            <div>
+                <label class="lbl">Notes</label>
+                <textarea name="notes" id="edit-notes" rows="2" class="inp resize-none"></textarea>
+            </div>
+            <div class="flex gap-3 pt-1">
+                <button type="submit" class="btn-primary flex-1 justify-center py-2.5">Save Changes</button>
+                <button type="button" onclick="document.getElementById('edit-modal').classList.add('hidden')"
+                    class="btn-sm btn-indigo flex-1 justify-center py-2.5 text-sm">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function openEditModal(id, status, lastService, notes) {
+        document.getElementById('edit-form').action = `/staff/machinery/update/${id}`;
+        document.getElementById('edit-status').value = status;
+        document.getElementById('edit-service').value = lastService;
+        document.getElementById('edit-notes').value = notes;
+        document.getElementById('edit-modal').classList.remove('hidden');
+    }
+</script>
+{% endblock %}
