@@ -7,6 +7,10 @@
     <title>CleanCare Notifier</title>
     <!-- Tailwind CSS for beautiful, simple styling -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PWA -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <meta name="theme-color" content="#1A1F2C">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon.svg') }}">
     <!-- Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Socket.IO Client -->
@@ -260,6 +264,15 @@
         socket.on('connected', function(data) {
             console.log('[CleanCare] ' + data.message);
         });
+
+        // --- PWA Service Worker ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').then(reg => {
+                    console.log('ServiceWorker registered with scope:', reg.scope);
+                }).catch(err => console.log('ServiceWorker registration failed:', err));
+            });
+        }
     </script>
 
     {% block extra_scripts %}{% endblock %}

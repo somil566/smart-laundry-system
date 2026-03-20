@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}CleanCare — Smart Laundry{% endblock %}</title>
     <meta name="description" content="CleanCare — Professional laundry service. Track orders, pay online, get real-time updates.">
+    <!-- PWA -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <meta name="theme-color" content="#0a0f1e">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon.svg') }}">
+    
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
@@ -166,6 +171,13 @@
         socket.on('status_update', d => showToast('fa-solid fa-rotate', `Order ${d.order_id}`, `Status → <b>${d.new_status}</b>`, 'status'));
         socket.on('payment_confirmed', d => showToast('fa-solid fa-circle-check', 'Payment Received!', `₹${parseFloat(d.amount).toFixed(2)} for ${d.order_id}`, 'payment'));
         socket.on('new_order', d => showToast('fa-solid fa-plus-circle', 'New Order', `${d.order_id} — ₹${parseFloat(d.amount).toFixed(2)}`, 'order'));
+
+        // --- PWA Service Worker ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js');
+            });
+        }
     </script>
 
     {% block extra_scripts %}{% endblock %}
