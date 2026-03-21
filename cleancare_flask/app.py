@@ -234,16 +234,23 @@ def staff_dashboard():
     mach_ok  = sum(1 for m in machines if m['status'] == 'Operational')
     mach_mnt = sum(1 for m in machines if m['status'] == 'Under Maintenance')
     mach_off = sum(1 for m in machines if m['status'] == 'Offline')
+
+    users = conn.execute('SELECT id, username, role FROM users LIMIT 10').fetchall()
+    total_users = conn.execute('SELECT COUNT(*) as c FROM users').fetchone()['c']
+    aov = revenue / total if total > 0 else 0
+
     conn.close()
 
     return render_template('staff_dashboard.html',
         orders=orders, status_steps=STATUS_STEPS,
         analytics={
             'total': total, 'in_progress': in_prog, 'ready': ready,
-            'delivered': delivered, 'revenue': round(revenue, 2)
+            'delivered': delivered, 'revenue': round(revenue, 2),
+            'aov': round(aov, 2), 'active_users': total_users
         },
         machines=machines,
-        mach_stats={'ok': mach_ok, 'maintenance': mach_mnt, 'offline': mach_off}
+        mach_stats={'ok': mach_ok, 'maintenance': mach_mnt, 'offline': mach_off},
+        users=users
     )
 
 @app.route('/staff/new-order', methods=['GET', 'POST'])
@@ -446,8 +453,23 @@ def login():
     return redirect(url_for('staff_login'))
 
 @app.route('/admin')
+@staff_required
+@admin_required
 def admin():
-    return redirect(url_for('staff_dashboard'))
+    conn = get_db()
+    orders = conn.execute('SELECT * FROM orders ORDER BY created_at DESC').fetchall()
+    revenue = sum(o['amount'] for o in orders if o['payment_status'] == 'Paid')
+    
+    # Active orders (not delivered)
+    active = sum(1 for o in orders if o['status'] != 'Delivered')
+    pending_delivery = sum(1 for o in orders if o['status'] == 'Ready for Pickup')
+    
+    conn.close()
+    
+    return render_template('admin.html',
+                           orders=orders,
+                           status_steps=STATUS_STEPS,
+                           analytics={'revenue': revenue, 'total': len(orders), 'active': active, 'pending_delivery': pending_delivery})
 
 # ---------------------------------------------------------------------------
 # SocketIO

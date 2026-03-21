@@ -1,222 +1,337 @@
 {% extends 'customer_base.html' %}
 
-{% block title %}CleanCare — Track Your Laundry{% endblock %}
+{% block title %}Pristine Flow — Track Your Laundry{% endblock %}
 
 {% block content %}
-<div class="max-w-3xl mx-auto px-4 py-10 space-y-10">
+<style>
+  .glass-panel {
+      background: rgba(38, 38, 38, 0.4);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+  }
+  .animate-scroll-quotes {
+      animation: scroll-quotes 20s linear infinite;
+  }
+  @keyframes scroll-quotes {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+  }
+  .mask-fade-edges {
+      mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+  }
+  .status-received { background: rgba(59,130,246,0.15); color: #60a5fa; border-color: rgba(59,130,246,0.3); }
+  .status-washing { background: rgba(168,85,247,0.15); color: #c084fc; border-color: rgba(168,85,247,0.3); }
+  .status-drying { background: rgba(245,158,11,0.15); color: #fbbf24; border-color: rgba(245,158,11,0.3); }
+  .status-ironing { background: rgba(236,72,153,0.15); color: #f472b6; border-color: rgba(236,72,153,0.3); }
+  .status-ready { background: rgba(20,184,166,0.15); color: #2dd4bf; border-color: rgba(20,184,166,0.3); text-shadow: 0 0 10px rgba(45,212,191,0.5); border-width: 1px;}
+  .status-delivered { background: rgba(34,197,94,0.15); color: #4ade80; border-color: rgba(34,197,94,0.3); text-shadow: 0 0 10px rgba(74,222,128,0.5); }
+  .pulse-border { animation: pBorder 2s infinite; }
+  @keyframes pBorder { 0% { box-shadow: 0 0 0 0 rgba(143,245,255,0.4); } 70% { box-shadow: 0 0 0 10px rgba(143,245,255,0); } 100% { box-shadow: 0 0 0 0 rgba(143,245,255,0); } }
+</style>
 
-    <!-- Hero -->
-    <div class="text-center fade-up space-y-3">
-        <div class="inline-flex items-center gap-2 px-4 py-1.5 glass rounded-full text-sm text-white/70 border border-white/10">
-            <i class="fa-solid fa-shirt gold"></i> Smart Laundry Tracking
+<div class="max-w-[1200px] mx-auto px-4 py-8 space-y-12">
+
+    <!-- System Description Section -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="max-w-2xl">
+            <p class="text-primary font-bold tracking-[0.3em] text-[0.65rem] uppercase mb-2">Next-Gen Management</p>
+            <p class="text-lg md:text-xl text-on-surface-variant leading-relaxed font-medium">
+                Welcome to <span class="text-white font-bold">Pristine Flow</span>. We orchestrate <span class="text-primary italic">Fabric Alchemy</span> through precision digital cycles, turning standard laundry operations into a high-efficiency flow of pure garment perfection.
+            </p>
         </div>
-        <h1 class="text-4xl md:text-5xl font-black leading-tight">
-            Track Your <span class="gold">Laundry</span><br>Anytime, Anywhere
-        </h1>
-        <p class="text-white/50 text-lg max-w-md mx-auto">
-            Enter your Order ID or scan the QR code on your receipt to see live updates.
-        </p>
-    </div>
-
-    <!-- Search + QR Scanner Card -->
-    <div class="glass rounded-2xl p-6 space-y-4 fade-up" style="animation-delay:.1s">
-        <!-- Text Search -->
-        <form method="POST" action="{{ url_for('index') }}" class="flex gap-2">
-            <div class="relative flex-1">
-                <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-white/40"></i>
-                <input type="text" name="order_id"
-                    value="{{ request.form.get('order_id', request.args.get('order_id','')) }}"
-                    placeholder="Enter Order ID — e.g. LD-00001"
-                    class="w-full bg-white/5 border border-white/10 focus:border-yellow-400/60 focus:ring-2 focus:ring-yellow-400/20 rounded-xl pl-11 pr-4 py-3.5 text-white placeholder-white/30 font-mono text-sm outline-none transition-all">
+        <div class="hidden lg:block">
+            <div class="px-6 py-4 glass-panel border border-primary/20 rounded-2xl shadow-[0_0_30px_rgba(0,222,236,0.15)] bg-surface-container-high/40" style="animation: float 6s ease-in-out infinite;">
+                <div class="flex items-center space-x-3">
+                    <span class="material-symbols-outlined text-primary text-3xl">bolt</span>
+                    <div>
+                        <p class="text-[0.6rem] uppercase tracking-widest text-on-surface-variant font-bold">System Status</p>
+                        <p class="text-xl font-black text-white">Optimal Efficiency</p>
+                    </div>
+                </div>
             </div>
-            <button type="submit" class="btn-gold px-6 py-3.5 rounded-xl font-bold text-sm whitespace-nowrap">
-                Track <i class="fa-solid fa-arrow-right ml-1"></i>
-            </button>
-        </form>
-
-        <div class="flex items-center gap-3 text-white/30 text-sm">
-            <div class="flex-1 h-px bg-white/10"></div>
-            <span>or</span>
-            <div class="flex-1 h-px bg-white/10"></div>
-        </div>
-
-        <!-- QR Scanner Button -->
-        <button onclick="toggleQRScanner()"
-            id="qr-toggle-btn"
-            class="w-full flex items-center justify-center gap-2 border border-white/15 hover:border-yellow-400/40 rounded-xl py-3 text-white/70 hover:text-yellow-400 transition-all text-sm font-medium group">
-            <i class="fa-solid fa-qrcode text-lg gold group-hover:scale-110 transition-transform"></i>
-            Scan QR Code with Camera
-        </button>
-
-        <!-- QR Scanner Container (hidden by default) -->
-        <div id="qr-scanner-container" class="hidden rounded-xl overflow-hidden border border-white/10">
-            <div class="bg-black/40 px-4 py-2 flex items-center justify-between text-xs text-white/50">
-                <span><i class="fa-solid fa-camera mr-1"></i> Point camera at QR code on your receipt</span>
-                <button onclick="stopQRScanner()" class="text-red-400 hover:text-red-300 font-medium">Stop</button>
-            </div>
-            <div id="qr-reader" style="width:100%; min-height:240px;"></div>
         </div>
     </div>
 
-    <!-- Order Result -->
+    <!-- Hero Section with Video Background styling & Form -->
+    <div class="relative w-full rounded-[2.5rem] overflow-hidden group shadow-2xl border border-white/10">
+        <img alt="Fabric Alchemy Process Background" class="absolute inset-0 w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105 opacity-40 blur-[2px]" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBT2f5HxehIEVppgnF0xXfUAsKSMjBjpraXgp-Bgl-YMjoOWJExnN-BUWvCEu6mIhLPgLYoNqTvnDknGfXcPEzDQTSMKF7Q_EYulHKIC-krrgPshHHzYiIomXsVj5ofnTlgImn2Nz7Ka6OVL9AbvaTBHzJbDBcC6gbkBYmv4s_Jea6PvIZ2c4wNwx8Cl23KbSsYT6aJ_d4xjaP0YYnH53teMq5baKR8AUl81agnEDnKWJo1dOMviBlqQO9u1oDQl4y1GI1d2yaB9DA"/>
+        <div class="absolute inset-0 bg-gradient-to-r from-[#0e0e0e] via-[#0e0e0e]/80 to-transparent"></div>
+        
+        <div class="relative z-10 p-8 md:p-16 flex flex-col justify-center min-h-[400px]">
+            <div class="mb-10">
+                <span class="text-primary font-bold tracking-[0.3em] text-[0.6rem] uppercase mb-3 block">Live Tracking</span>
+                <h2 class="text-4xl lg:text-6xl font-extrabold tracking-tight text-white mb-4 drop-shadow-lg leading-tight">
+                    Track Your <br class="hidden sm:block"><span class="text-transparent bg-clip-text bg-gradient-to-r from-primary to-secondary italic pr-2">Laundry</span> Live.
+                </h2>
+                <p class="text-on-surface-variant text-lg max-w-md font-medium">Enter your Order ID or scan the QR code on your receipt to see live fabric flow updates.</p>
+            </div>
+            
+            <!-- Search + QR Scanner Card -->
+            <div class="glass-panel rounded-3xl p-6 sm:p-8 space-y-5 max-w-xl border border-white/10 shadow-[0_20px_40px_rgba(0,0,0,0.5)] fade-in backdrop-blur-3xl bg-[#1a1a1a]/60">
+                <!-- Text Search -->
+                <form method="POST" action="{{ url_for('index') }}" class="flex flex-col sm:flex-row gap-3">
+                    <div class="relative flex-1 group/input">
+                        <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant group-focus-within/input:text-primary transition-colors">search</span>
+                        <input type="text" name="order_id" required
+                            value="{{ request.form.get('order_id', request.args.get('order_id','')) }}"
+                            placeholder="Order ID (e.g. LD-00001)"
+                            class="w-full bg-black/40 border border-white/10 focus:border-primary/60 focus:ring-1 focus:ring-primary/60 rounded-2xl pl-12 pr-4 py-4 text-white placeholder-on-surface-variant font-mono text-sm outline-none transition-all shadow-inner">
+                    </div>
+                    <button type="submit" class="bg-primary text-[#003f43] px-8 py-4 rounded-2xl font-bold text-sm tracking-widest uppercase hover:bg-secondary hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(143,245,255,0.3)] whitespace-nowrap flex justify-center items-center gap-2">
+                        Track <span class="material-symbols-outlined text-sm">arrow_forward</span>
+                    </button>
+                </form>
+
+                <div class="flex items-center gap-4 text-white/20 text-[10px] font-bold uppercase tracking-widest">
+                    <div class="flex-1 h-px bg-white/5"></div>
+                    <span>Or Quick Scan</span>
+                    <div class="flex-1 h-px bg-white/5"></div>
+                </div>
+
+                <!-- QR Scanner Button -->
+                <button onclick="toggleQRScanner()" id="qr-toggle-btn"
+                    class="w-full flex items-center justify-center gap-3 border border-dashed border-white/20 hover:border-primary/50 hover:bg-primary/5 rounded-2xl py-4 text-on-surface-variant hover:text-primary transition-all text-sm font-bold tracking-widest uppercase group">
+                    <span class="material-symbols-outlined text-primary group-hover:scale-110 transition-transform">qr_code_scanner</span>
+                    Scan QR Receipt
+                </button>
+
+                <!-- QR Scanner Container -->
+                <div id="qr-scanner-container" class="hidden rounded-2xl overflow-hidden border border-white/10 bg-black/80">
+                    <div class="bg-black px-4 py-3 flex items-center justify-between text-xs text-on-surface-variant border-b border-white/5">
+                        <span class="flex items-center gap-2"><span class="material-symbols-outlined text-[14px]">camera</span> Point camera at QR code</span>
+                        <button type="button" onclick="stopQRScanner()" class="text-error hover:text-error-dim font-bold tracking-widest uppercase text-[10px]">Close</button>
+                    </div>
+                    <div id="qr-reader" style="width:100%; min-height:240px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN DYNAMIC SECTIONS -->
     {% if order %}
-    <div class="space-y-4 fade-up" style="animation-delay:.15s">
+    <!-- Order Results Dash -->
+    <div class="space-y-6 fade-in pt-4">
 
-        <!-- Order Header Card -->
-        <div class="glass rounded-2xl overflow-hidden">
-            <div class="px-6 py-5 border-b border-white/10 flex items-center justify-between flex-wrap gap-4">
-                <div>
-                    <div class="text-white/50 text-xs uppercase tracking-widest mb-1">Order</div>
-                    <h2 class="text-2xl font-black font-mono">{{ order.id }}</h2>
-                    <p class="text-white/50 text-sm mt-1">{{ order.customer_name }} &bull; {{ order.phone }}</p>
+        <!-- Top Overview -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Order Primary Card -->
+            <div class="md:col-span-2 glass-panel rounded-3xl border border-white/10 p-8 relative overflow-hidden">
+                <div class="absolute top-0 right-0 p-8 opacity-5">
+                    <span class="material-symbols-outlined text-8xl">receipt_long</span>
                 </div>
-                <div class="flex items-center gap-3">
-                    <!-- Status Badge -->
-                    <span class="px-3 py-1.5 rounded-full text-sm font-semibold
-                        {% if order.status == 'Delivered' %}status-delivered
-                        {% elif order.status == 'Ready for Pickup' %}status-ready
-                        {% elif order.status == 'Ironing' %}status-ironing
-                        {% elif order.status == 'Drying' %}status-drying
-                        {% elif order.status == 'Washing' %}status-washing
-                        {% else %}status-received{% endif %}">
-                        {% if order.status == 'Washing' %}<i class="fa-solid fa-droplet mr-1"></i>
-                        {% elif order.status == 'Drying' %}<i class="fa-solid fa-wind mr-1"></i>
-                        {% elif order.status == 'Ironing' %}<i class="fa-solid fa-temperature-high mr-1"></i>
-                        {% elif order.status == 'Ready for Pickup' %}<i class="fa-solid fa-box mr-1"></i>
-                        {% elif order.status == 'Delivered' %}<i class="fa-solid fa-check-double mr-1"></i>
-                        {% else %}<i class="fa-solid fa-inbox mr-1"></i>{% endif %}
-                        {{ order.status }}
-                    </span>
-                    <!-- QR Code -->
-                    {% if qr_code %}
-                    <div class="p-1.5 bg-white rounded-lg">
-                        <img src="data:image/png;base64,{{ qr_code }}" alt="QR" class="w-14 h-14">
+                <div class="relative z-10 flex flex-col h-full justify-between">
+                    <div class="flex justify-between items-start mb-6">
+                        <div>
+                            <p class="text-[0.65rem] font-bold tracking-[0.2em] text-on-surface-variant uppercase mb-2">Order Confirmed</p>
+                            <h2 class="text-4xl font-extrabold font-mono text-white tracking-tight">{{ order.id }}</h2>
+                            <p class="text-sm text-primary mt-2 font-medium">{{ order.customer_name }} <span class="text-on-surface-variant px-2">•</span> {{ order.phone }}</p>
+                        </div>
+                        <div class="flex flex-col items-end gap-3">
+                            <span class="px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest border
+                                {% if order.status == 'Delivered' %}status-delivered
+                                {% elif order.status == 'Ready for Pickup' %}status-ready
+                                {% elif order.status == 'Ironing' %}status-ironing
+                                {% elif order.status == 'Drying' %}status-drying
+                                {% elif order.status == 'Washing' %}status-washing
+                                {% else %}status-received{% endif %}">
+                                {{ order.status }}
+                            </span>
+                            {% if qr_code %}
+                            <div class="p-2 bg-white rounded-xl shadow-lg border border-white/20 mt-2 hover:scale-150 transition-transform origin-top-right cursor-zoom-in group relative z-50">
+                                <img src="data:image/png;base64,{{ qr_code }}" alt="QR Code" class="w-12 h-12 object-contain">
+                                <span class="absolute right-0 -bottom-6 text-[8px] uppercase tracking-widest text-[#0e0e0e] bg-white px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap font-bold">Zoom</span>
+                            </div>
+                            {% endif %}
+                        </div>
                     </div>
-                    {% endif %}
+
+                    <div class="grid grid-cols-3 gap-4 pt-6 border-t border-white/10 mt-6">
+                        <div>
+                            <p class="text-[0.6rem] font-bold text-on-surface-variant uppercase tracking-widest mb-1">Load Size</p>
+                            <p class="text-xl font-bold text-white">{{ order.items_count }} <span class="text-xs text-on-surface-variant font-normal">items</span></p>
+                        </div>
+                        <div>
+                            <p class="text-[0.6rem] font-bold text-on-surface-variant uppercase tracking-widest mb-1">Amount</p>
+                            <p class="text-xl font-bold text-white">₹{{ "%.0f"|format(order.amount) }}</p>
+                        </div>
+                        <div>
+                            <p class="text-[0.6rem] font-bold text-on-surface-variant uppercase tracking-widest mb-1">Payment</p>
+                            {% if order.payment_status == 'Paid' %}
+                            <p class="text-sm font-bold text-green-400 flex items-center gap-1 mt-1"><span class="material-symbols-outlined text-[1rem]">check_circle</span> Paid</p>
+                            {% else %}
+                            <p class="text-sm font-bold text-amber-400 flex items-center gap-1 mt-1"><span class="material-symbols-outlined text-[1rem]">schedule</span> Unpaid</p>
+                            {% endif %}
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <!-- Summary row -->
-            <div class="grid grid-cols-3 divide-x divide-white/10 bg-white/[0.03]">
-                <div class="px-6 py-4 text-center">
-                    <div class="text-white/40 text-xs uppercase tracking-wider mb-1">Items</div>
-                    <div class="text-xl font-bold">{{ order.items_count }}</div>
-                    <div class="text-white/40 text-xs">pieces</div>
-                </div>
-                <div class="px-6 py-4 text-center">
-                    <div class="text-white/40 text-xs uppercase tracking-wider mb-1">Amount</div>
-                    <div class="text-xl font-bold gold">₹{{ "%.2f"|format(order.amount) }}</div>
-                    <div class="text-white/40 text-xs">total</div>
-                </div>
-                <div class="px-6 py-4 text-center">
-                    <div class="text-white/40 text-xs uppercase tracking-wider mb-1">Payment</div>
-                    {% if order.payment_status == 'Paid' %}
-                    <div class="text-green-400 font-bold text-sm flex items-center justify-center gap-1">
-                        <i class="fa-solid fa-circle-check"></i> Paid
+            <!-- Payment / Action Card -->
+            <div class="glass-panel rounded-3xl border border-white/10 p-8 flex flex-col justify-center">
+                {% if order.payment_status != 'Paid' %}
+                <div class="text-center space-y-4">
+                    <div class="w-16 h-16 mx-auto rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20 text-primary shadow-[0_0_20px_rgba(143,245,255,0.2)]">
+                        <span class="material-symbols-outlined text-3xl">credit_card</span>
                     </div>
-                    {% else %}
-                    <div class="text-amber-400 font-bold text-sm flex items-center justify-center gap-1">
-                        <i class="fa-solid fa-clock"></i> Unpaid
+                    <div>
+                        <h3 class="font-bold text-white tracking-wide">Pending Payment</h3>
+                        <p class="text-xs text-on-surface-variant mt-1.5 leading-relaxed">Securely authorize ₹{{ "%.2f"|format(order.amount) }} to complete the transaction.</p>
                     </div>
-                    {% endif %}
+                    <a href="{{ url_for('pay', order_id=order.id) }}" class="block w-full py-3.5 bg-gradient-to-r from-primary to-secondary text-[#003f43] font-bold rounded-xl text-sm uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_5px_15px_rgba(143,245,255,0.25)]">
+                        Pay Now
+                    </a>
                 </div>
+                {% else %}
+                <div class="text-center space-y-4">
+                    <div class="w-16 h-16 mx-auto rounded-2xl bg-green-500/10 flex items-center justify-center border border-green-500/20 text-green-400 shadow-[0_0_20px_rgba(74,222,128,0.2)]">
+                        <span class="material-symbols-outlined text-3xl">verified</span>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-white tracking-wide">Payment Settled</h3>
+                        <p class="text-xs text-on-surface-variant mt-1.5">You're all set. Outstanding balance is zero.</p>
+                    </div>
+                    <div class="inline-flex py-1.5 px-4 rounded-full bg-white/5 border border-white/10 text-xs font-bold tracking-widest text-slate-300">
+                        RECEIPT #{{ order.id[-5:] }}
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
 
-        <!-- Progress Stepper -->
-        <div class="glass rounded-2xl p-6">
-            <h3 class="text-xs uppercase tracking-widest text-white/40 mb-6">Order Progress</h3>
+        <!-- Progress Tracker -->
+        <div class="glass-panel rounded-3xl p-8 lg:p-10 border border-white/10 overflow-hidden relative">
+            <h3 class="text-[0.65rem] uppercase tracking-[0.2em] font-bold text-primary mb-12">Fabric Flow Lifecycle</h3>
             {% set current_index = status_steps.index(order.status) if order.status in status_steps else 0 %}
-            <div class="relative">
-                <!-- Track -->
-                <div class="absolute top-4 left-4 right-4 h-0.5 bg-white/10 rounded-full"></div>
+            <div class="relative w-full max-w-4xl mx-auto">
+                <!-- Track Line Base -->
+                <div class="absolute top-5 left-[5%] right-[5%] h-1 bg-surface-container-highest rounded-full"></div>
+                <!-- Track Line Active -->
                 {% set pct = (current_index / (status_steps|length - 1) * 100) %}
-                <div class="absolute top-4 left-4 h-0.5 bg-gradient-to-r from-yellow-400 to-yellow-300 rounded-full transition-all duration-700"
-                     style="width: calc({{ pct }}% * (100% - 2rem) / 100%)"></div>
-                <!-- Steps -->
-                <div class="relative flex justify-between">
+                <div class="absolute top-5 left-[5%] h-1 bg-gradient-to-r from-primary via-secondary to-primary rounded-full transition-all duration-1000 shadow-[0_0_10px_rgba(143,245,255,0.5)]" style="width: calc({{ pct }}% * 0.9)"></div>
+                
+                <!-- Steps Container -->
+                <div class="relative flex justify-between z-10 w-full">
                     {% for step in status_steps %}
                     {% set si = loop.index0 %}
-                    <div class="flex flex-col items-center gap-2 z-10" style="width: 16.66%">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-500 border-2
-                            {% if si < current_index %}bg-yellow-400 border-yellow-400 text-[#0a0f1e]
-                            {% elif si == current_index %}bg-[#0a0f1e] border-yellow-400 text-yellow-400 pulse-ring
-                            {% else %}bg-[#0a0f1e] border-white/20 text-white/30{% endif %}">
-                            {% if si < current_index %}<i class="fa-solid fa-check text-xs"></i>
-                            {% elif si == current_index %}<div class="w-2 h-2 rounded-full bg-yellow-400"></div>
-                            {% else %}{{ loop.index }}{% endif %}
+                    <div class="flex flex-col items-center w-[16.66%] group/step relative">
+                        <!-- Step Icon Circle -->
+                        <div class="w-10 h-10 md:w-12 md:h-12 rounded-2xl flex items-center justify-center transition-all duration-700
+                            {% if si < current_index %} bg-gradient-to-br from-primary to-secondary text-[#003f43] border-none shadow-[0_0_15px_rgba(143,245,255,0.3)]
+                            {% elif si == current_index %} bg-[#0e0e0e] text-primary border-2 border-primary shadow-[0_0_20px_rgba(143,245,255,0.5)] pulse-border
+                            {% else %} bg-surface-container-highest text-on-surface-variant border border-white/5{% endif %}">
+                            
+                            <span class="material-symbols-outlined text-lg md:text-xl">
+                                {% if step == 'Received' %}inbox
+                                {% elif step == 'Washing' %}local_laundry_service
+                                {% elif step == 'Drying' %}mode_fan
+                                {% elif step == 'Ironing' %}iron
+                                {% elif step == 'Ready for Pickup' %}inventory_2
+                                {% elif step == 'Delivered' %}local_shipping
+                                {% endif %}
+                            </span>
                         </div>
-                        <span class="text-center text-[10px] leading-tight
-                            {% if si <= current_index %}text-white/80{% else %}text-white/25{% endif %}
-                            hidden sm:block">{{ step }}</span>
+                        
+                        <!-- Completed checkmark overlay -->
+                        {% if si <= current_index %}
+                        <div class="absolute top-0 right-[calc(50%-24px)] md:right-[calc(50%-28px)] w-4 h-4 bg-background rounded-full flex items-center justify-center">
+                            <span class="material-symbols-outlined text-[10px] text-green-400 font-black tracking-tighter">{% if si < current_index %}check{% else %}bolt{% endif %}</span>
+                        </div>
+                        {% endif %}
+
+                        <!-- Label -->
+                        <span class="text-center mt-4 text-[9px] md:text-[10px] uppercase font-bold tracking-widest transition-colors duration-500 max-w-[80px] leading-tight
+                            {% if si < current_index %}text-slate-300
+                            {% elif si == current_index %}text-primary
+                            {% else %}text-on-surface-variant/40{% endif %}">
+                            {{ step }}
+                        </span>
                     </div>
                     {% endfor %}
                 </div>
             </div>
         </div>
 
-        <!-- Pay Now (only if unpaid) -->
-        {% if order.payment_status != 'Paid' %}
-        <div class="glass rounded-2xl p-6 border border-yellow-400/20">
-            <div class="flex items-center justify-between flex-wrap gap-4">
-                <div>
-                    <h3 class="text-lg font-bold">Complete Your Payment</h3>
-                    <p class="text-white/50 text-sm mt-1">
-                        ₹{{ "%.2f"|format(order.amount) }} for {{ order.items_count }} items &bull; Secure online payment
-                    </p>
-                </div>
-                <a href="{{ url_for('pay', order_id=order.id) }}"
-                   class="btn-gold px-6 py-3 rounded-xl flex items-center gap-2 text-sm whitespace-nowrap">
-                    <i class="fa-solid fa-credit-card"></i>
-                    Pay ₹{{ "%.2f"|format(order.amount) }}
-                </a>
-            </div>
-        </div>
-        {% else %}
-        <div class="glass rounded-2xl p-4 border border-green-500/20 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center flex-shrink-0">
-                <i class="fa-solid fa-circle-check text-green-400"></i>
-            </div>
-            <div>
-                <p class="font-semibold text-green-400">Payment Confirmed</p>
-                <p class="text-white/40 text-xs">₹{{ "%.2f"|format(order.amount) }} — Thank you!</p>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- Timeline -->
-        <div class="glass rounded-2xl p-6">
-            <h3 class="text-xs uppercase tracking-widest text-white/40 mb-5 flex items-center gap-2">
-                <i class="fa-solid fa-timeline"></i> Update History
-            </h3>
-            <div class="relative border-l border-white/10 ml-2 space-y-5">
+        <!-- Timeline Log -->
+        <div class="glass-panel rounded-3xl p-8 border border-white/10">
+            <h3 class="text-[0.65rem] uppercase tracking-[0.2em] font-bold text-on-surface-variant mb-6 text-center">System Log</h3>
+            <div class="max-w-xl mx-auto space-y-0">
                 {% for u in updates %}
-                <div class="relative pl-6">
-                    <div class="absolute -left-[5px] top-1.5 w-3 h-3 rounded-full
-                        {% if loop.first %}bg-yellow-400 shadow-[0_0_0_4px_rgba(245,200,66,.15)]{% else %}bg-white/20{% endif %}"></div>
-                    <p class="font-semibold {% if loop.first %}text-yellow-300{% else %}text-white/70{% endif %} text-sm">{{ u.status }}</p>
-                    <p class="text-white/30 text-xs mt-0.5"><i class="fa-regular fa-clock mr-1"></i>{{ u.timestamp }}</p>
+                <div class="relative flex gap-6 pb-6 group/log">
+                    {% if not loop.last %}
+                    <div class="absolute top-4 left-[11px] bottom-0 w-px bg-white/10 group-hover/log:bg-primary/30 transition-colors"></div>
+                    {% endif %}
+                    
+                    <div class="relative z-10 w-6 h-6 rounded-full flex items-center justify-center mt-0.5
+                        {% if loop.first %}bg-primary/20 border border-primary shadow-[0_0_10px_rgba(143,245,255,0.3)]
+                        {% else %}bg-surface-container-highest border border-white/10{% endif %} border">
+                        <div class="w-2 h-2 rounded-full {% if loop.first %}bg-primary animate-pulse{% else %}bg-on-surface-variant{% endif %}"></div>
+                    </div>
+                    
+                    <div class="flex-1 bg-surface-container-low border border-white/5 rounded-2xl p-4 group-hover/log:border-white/10 transition-colors">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                            <p class="font-bold tracking-wide {% if loop.first %}text-primary{% else %}text-slate-300{% endif %} text-sm">{{ u.status }}</p>
+                            <span class="text-[10px] font-mono text-on-surface-variant">{{ u.timestamp }}</span>
+                        </div>
+                        {% if loop.first %}
+                        <p class="text-xs text-on-surface-variant mt-2 leading-relaxed">
+                            Order is currently in the <span class="text-white font-medium">{{ u.status|lower }}</span> phase of the fabric cycle.
+                        </p>
+                        {% endif %}
+                    </div>
                 </div>
                 {% endfor %}
             </div>
         </div>
+
     </div>
 
     {% else %}
-    <!-- Features grid (homepage) -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 fade-up" style="animation-delay:.2s">
+    <!-- Landing Mode: Quotes & Features -->
+    
+    <!-- Testimonial Scrolling Section -->
+    <div class="relative w-full overflow-hidden glass-panel border border-white/5 py-5 rounded-3xl group">
+        <div class="absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-background to-transparent z-10"></div>
+        <div class="absolute inset-y-0 right-0 w-24 bg-gradient-to-l from-background to-transparent z-10"></div>
+        
+        <div class="flex animate-scroll-quotes space-x-12 items-center whitespace-nowrap mask-fade-edges">
+            {% set quotes = [
+                ("format_quote", "secondary", "Laundry day used to be a chore, now it's a breeze with Pristine Flow!", "Alex D."),
+                ("auto_awesome", "primary", "The most intelligent way to manage your wardrobe. Pure alchemy.", "Sarah J."),
+                ("verified", "tertiary", "Unrivaled efficiency. My delicate silks have never felt better.", "Marcus T.")
+            ] %}
+            
+            {% for _ in range(2) %} {# Duplicate for seamless loop #}
+                {% for icon, color, text, author in quotes %}
+                <div class="flex items-center space-x-4 px-8 border-r border-white/5 last:border-r-0">
+                    <div class="w-10 h-10 rounded-2xl bg-{{color}}/10 flex items-center justify-center border border-{{color}}/20 shadow-[0_0_15px_rgba(var(--{{color}}),0.2)]">
+                        <span class="material-symbols-outlined text-{{color}} text-[1.1rem]">{{ icon }}</span>
+                    </div>
+                    <p class="text-sm font-medium text-white/90 italic">"{{ text }}"</p>
+                    <span class="text-[0.65rem] font-bold text-{{color}}/60 uppercase tracking-widest">— {{ author }}</span>
+                </div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Features Bento -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 fade-in pt-4">
         {% set features = [
-            ('fa-magnifying-glass','Real-Time Tracking','See your order move step-by-step from received to delivered.','text-blue-400'),
-            ('fa-qrcode','QR Code Scan','Scan the QR from your receipt to instantly pull up your order.','text-yellow-400'),
-            ('fa-credit-card','Pay Online Securely','Pay in Indian Rupees (₹) safely from your phone or computer.','text-green-400'),
+            ('timeline', 'Live Feed', 'See your order move step-by-step from drop-off to ready for pickup.', 'primary'),
+            ('qr_code_scanner', 'Instant Access', 'Scan the QR from your physical receipt to bypass manual entry.', 'secondary'),
+            ('shield_lock', 'Secure Settlement', 'Settle balances in Indian Rupees (₹) securely via our digital platform.', 'emerald-400')
         ] %}
-        {% for icon, title, desc, color in features %}
-        <div class="glass rounded-2xl p-5 hover:border-white/20 transition-all group">
-            <div class="w-11 h-11 rounded-xl bg-white/5 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <i class="fa-solid {{ icon }} {{ color }}"></i>
+        {% for icon, title, desc, col in features %}
+        <div class="surface-container-low rounded-3xl p-8 border border-white/5 relative overflow-hidden group hover:border-white/20 transition-all duration-300">
+            <div class="absolute -right-6 -top-6 opacity-5 group-hover:opacity-10 group-hover:scale-125 transition-all duration-500">
+                <span class="material-symbols-outlined text-9xl text-{{col}}">{{ icon }}</span>
             </div>
-            <h3 class="font-bold mb-1">{{ title }}</h3>
-            <p class="text-white/45 text-sm">{{ desc }}</p>
+            <div class="w-14 h-14 rounded-2xl bg-{{col}}/10 flex items-center justify-center mb-6 shadow-[0_0_15px_rgba(var(--{{col}}),0.1)] group-hover:scale-110 transition-transform origin-bottom-left">
+                <span class="material-symbols-outlined text-[1.5rem] text-{{col}}">{{ icon }}</span>
+            </div>
+            <h3 class="text-xl font-bold mb-3 tracking-tight text-white">{{ title }}</h3>
+            <p class="text-on-surface-variant text-sm font-medium leading-relaxed">{{ desc }}</p>
         </div>
         {% endfor %}
     </div>
@@ -239,13 +354,11 @@
                 { facingMode: "environment" },
                 { fps: 10, qrbox: { width: 220, height: 220 } },
                 (decodedText) => {
-                    // QR URL has ?order_id=... — extract it
                     const match = decodedText.match(/[?&]order_id=([A-Za-z0-9-]+)/);
                     if (match) {
                         stopQRScanner();
                         window.location.href = "{{ url_for('index') }}?order_id=" + match[1];
                     } else {
-                        // Try using full URL directly if it looks like an order ID
                         const trimmed = decodedText.trim();
                         if (/^LD-\d+$/i.test(trimmed)) {
                             stopQRScanner();
