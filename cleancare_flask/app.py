@@ -23,8 +23,9 @@ RAZORPAY_KEY_SECRET = 'YOUR_KEY_SECRET_HERE'
 
 razorpay_client = razorpay.Client(auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET))
 
-# ₹49 per item
+# ₹49 per item (can be updated by admin via /staff/pricing)
 PRICE_PER_ITEM_INR = 49
+_runtime_price = {'value': PRICE_PER_ITEM_INR}
 
 # Flask-SocketIO
 socketio = SocketIO(app, async_mode='eventlet', cors_allowed_origins='*')
@@ -390,6 +391,51 @@ def staff_audit_logs():
     logs = conn.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 100').fetchall()
     conn.close()
     return render_template('audit.html', logs=logs)
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Customers Page
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/customers')
+@staff_required
+def staff_customers():
+    conn = get_db()
+    users = conn.execute('SELECT id, username, role FROM users').fetchall()
+    conn.close()
+    return render_template('customers.html', users=users)
+
+# ---------------------------------------------------------------------------
+# STAFF PORTAL — Pricing Page
+# ---------------------------------------------------------------------------
+
+@app.route('/staff/pricing', methods=['GET', 'POST'])
+@staff_required
+def staff_pricing():
+    global _runtime_price
+    if request.method == 'POST' and session.get('role') == 'admin':
+        try:
+            new_price = int(request.form.get('price', _runtime_price['value']))
+            if new_price > 0:
+                _runtime_price['value'] = new_price
+                log_audit(get_db(), 'PRICE_UPDATE', f"Price updated to ₹{new_price}/item by {session.get('username')}")
+                flash(f'Base price updated to ₹{new_price}/item.', 'success')
+        except ValueError:
+            flash('Invalid price value.', 'error')
+    return render_template('pricing.html', price_per_item=_runtime_price['value'])
+
+@app.route('/staff/api/price-update', methods=['POST'])
+@staff_required
+@admin_required
+def admin_update_price():
+    global _runtime_price
+    try:
+        new_price = int(request.form.get('price', _runtime_price['value']))
+        if new_price > 0:
+            _runtime_price['value'] = new_price
+            flash(f'Base price updated to ₹{new_price}/item.', 'success')
+    except ValueError:
+        flash('Invalid price value.', 'error')
+    return redirect(url_for('staff_pricing'))
 
 # ---------------------------------------------------------------------------
 # Legacy route redirects (keep old URLs working)
