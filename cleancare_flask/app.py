@@ -8,9 +8,11 @@ import razorpay
 from io import BytesIO
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
 from flask_socketio import SocketIO, emit
+from flask_cors import CORS
 
 app = Flask(__name__)
 app.secret_key = 'cleancare_super_secret_2024'
+CORS(app)  # Enable CORS for React integration
 DB_PATH = 'cleancare.db'
 
 # ---------------------------------------------------------------------------
@@ -30,7 +32,7 @@ _runtime_price = {'value': PRICE_PER_ITEM_INR}
 # Flask-SocketIO
 socketio = SocketIO(app, async_mode='eventlet', cors_allowed_origins='*')
 
-STATUS_STEPS = ['Received', 'Washing', 'Drying', 'Ironing', 'Ready for Pickup', 'Delivered']
+STATUS_STEPS = ['Received', 'Washing', 'Drying', 'Ironing', 'Ready', 'Delivered']
 
 MACHINE_STATUSES = ['Operational', 'Under Maintenance', 'Offline']
 MACHINE_TYPES    = ['Washing Machine', 'Dryer', 'Steam Iron Press', 'Dry Cleaning', 'Folding Station', 'Other']
@@ -187,6 +189,262 @@ def payment_cancel(order_id):
     return render_template('payment_cancel.html', order_id=order_id)
 
 # ---------------------------------------------------------------------------
+# JSON API ROUTES (For React SPA)
+# ---------------------------------------------------------------------------
+
+@app.route('/api/orders', methods=['GET'])
+def api_get_orders():
+    """Returns all orders for the admin dashboard."""
+    conn = get_db()
+    # Sort by VIP > Express > Standard, then by newest
+    orders = conn.execute('''
+        SELECT * FROM orders 
+        ORDER BY CASE priority_level 
+            WHEN 'VIP' THEN 1 
+            WHEN 'Express' THEN 2 
+            ELSE 3 
+        END, created_at DESC
+    ''').fetchall()
+    conn.close()
+    return jsonify([dict(o) for o in orders])
+
+@app.route('/api/orders', methods=['POST'])
+def api_create_order():
+    try:
+        data = request.json
+        if not data:
+            return jsonify({'success': False, 'error': 'No data provided'}), 400
+            
+        print(f"DEBUG: Received order data: {data}") # Basic logging
+        
+        customer_name = data.get('customer_name')
+        phone         = data.get('phone')
+        address       = data.get('address', '')
+        notes         = data.get('notes', '')
+        priority      = data.get('priority_level', 'Standard')
+        service_type  = data.get('service_type', 'General')
+        items_count   = int(data.get('items_count', 1))
+        
+        # Prefer amount from frontend if provided, otherwise calculate
+        amount = data.get('amount')
+        if amount is None:
+            amount = round(items_count * _runtime_price['value'], 2)
+        else:
+            amount = float(amount)
+
+        order_id = f'LD-{random.randint(10000, 99999):05d}'
+        conn = get_db()
+        try:
+            conn.execute(
+                'INSERT INTO orders (id, customer_name, phone, address, notes, items_count, status, amount, payment_status, priority_level, service_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (order_id, customer_name, phone, address, notes, items_count, 'Received', amount, 'Unpaid', priority, service_type)
+            )
+            conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, 'Received'))
+            conn.commit()
+            print(f"DEBUG: Order {order_id} saved horizontally.")
+        except sqlite3.Error as db_err:
+            print(f"CRITICAL: DB Error saving order: {db_err}")
+            return jsonify({'success': False, 'error': f'Database failure: {str(db_err)}'}), 500
+        finally:
+            conn.close()
+
+        socketio.emit('new_order', {
+            'order_id': order_id, 
+            'customer': customer_name, 
+            'amount': amount, 
+            'priority': priority,
+            'service': service_type
+        })
+        
+        return jsonify({'success': True, 'order_id': order_id, 'amount': amount})
+        
+    except Exception as e:
+        print(f"CRITICAL: Unexpected error in api_create_order: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/machinery', methods=['GET'])
+def api_get_machinery():
+    conn = get_db()
+    # Join with orders to get assigned customer info
+    machines = conn.execute('''
+        SELECT m.*, o.customer_name as assigned_customer
+        FROM machinery m
+        LEFT JOIN orders o ON m.assigned_order_id = o.id
+        ORDER BY m.type, m.name
+    ''').fetchall()
+    conn.close()
+    return jsonify([dict(m) for m in machines])
+
+@app.route('/api/machines/<int:machine_id>/start', methods=['POST'])
+def api_start_machine(machine_id):
+    data = request.json
+    order_id = data.get('order_id')
+    duration_mins = int(data.get('duration', 30))
+    
+    from datetime import datetime, timedelta
+    start_time = datetime.now()
+    end_time = start_time + timedelta(minutes=duration_mins)
+
+    conn = get_db()
+    conn.execute('''
+        UPDATE machinery 
+        SET assigned_order_id = ?, 
+            cycle_start_time = ?, 
+            expected_end_time = ?,
+            status = 'Running',
+            usage_count = usage_count + 1
+        WHERE id = ?
+    ''', (order_id, start_time, end_time, machine_id))
+    
+    # Auto-update order status based on machine type
+    machine_row = conn.execute('SELECT type FROM machinery WHERE id = ?', (machine_id,)).fetchone()
+    new_status = 'Washing' if 'Washing Machine' in machine_row['type'] else 'Drying' # Changed 'Washer' to 'Washing Machine' for consistency
+    conn.execute('UPDATE orders SET status = ? WHERE id = ?', (new_status, order_id))
+    conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, new_status))
+    
+    conn.commit()
+    conn.close()
+
+    socketio.emit('machine_update', {'machine_id': machine_id, 'order_id': order_id, 'status': 'Running', 'end_time': end_time.isoformat()})
+    socketio.emit('status_update', {'order_id': order_id, 'new_status': new_status})
+    return jsonify({'success': True, 'end_time': end_time.isoformat()})
+
+@app.route('/api/machines/<int:machine_id>/stop', methods=['POST'])
+def api_stop_machine(machine_id):
+    conn = get_db()
+    machine_row = conn.execute('SELECT assigned_order_id, type FROM machinery WHERE id = ?', (machine_id,)).fetchone()
+    order_id = machine_row['assigned_order_id'] if machine_row else None
+
+    conn.execute('''
+        UPDATE machinery 
+        SET assigned_order_id = NULL, 
+            cycle_start_time = NULL, 
+            expected_end_time = NULL,
+            status = 'Operational'
+        WHERE id = ?
+    ''', (machine_id,))
+    
+    if order_id:
+        # Move to next logical stage
+        next_status = 'Drying' if 'Washing Machine' in machine_row['type'] else 'Ironing' # Changed 'Washer' to 'Washing Machine' for consistency
+        conn.execute('UPDATE orders SET status = ? WHERE id = ?', (next_status, order_id))
+        conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, next_status))
+        socketio.emit('status_update', {'order_id': order_id, 'new_status': next_status})
+
+    conn.commit()
+    conn.close()
+
+    socketio.emit('machine_update', {'machine_id': machine_id, 'status': 'Operational'})
+    socketio.emit('notification', {'title': 'Cycle Complete', 'message': f'Machine {machine_id} has finished its task.'})
+    return jsonify({'success': True})
+
+@app.route('/api/customers', methods=['GET'])
+def api_get_customers():
+    """Returns aggregated customer data from orders table."""
+    conn = get_db()
+    # Group by phone/name to get unique customers
+    rows = conn.execute('''
+        SELECT customer_name as name, phone, 
+               COUNT(*) as order_count, 
+               SUM(amount) as total_spent,
+               MAX(created_at) as last_order
+        FROM orders 
+        GROUP BY phone 
+        ORDER BY last_order DESC
+    ''').fetchall()
+    conn.close()
+    
+    customers = []
+    for i, r in enumerate(rows):
+        customers.append({
+            'id': i + 1,
+            'name': r['name'],
+            'phone': r['phone'],
+            'orders': r['order_count'],
+            'spent': f"₹{r['total_spent']:,}",
+            'status': 'Active', # Simplified logic
+            'email': f"{r['name'].lower().replace(' ', '.')}@example.com" # Placeholder
+        })
+    return jsonify(customers)
+
+@app.route('/api/orders/<order_id>/status', methods=['POST'])
+def api_update_order_status(order_id):
+    """Updates order status and emits change."""
+    data = request.json
+    new_status = data.get('status')
+    if not new_status:
+        return jsonify({'error': 'No status provided'}), 400
+
+    conn = get_db()
+    
+    # Optional payment check
+    order = conn.execute('SELECT payment_status FROM orders WHERE id = ?', (order_id,)).fetchone()
+    if new_status == 'Ready' and order and order['payment_status'] != 'Paid': # Changed 'Ready' to 'Ready' for consistency
+        # Log it but don't necessarily block unless business rule is strict
+        # For this requirement, we will allow it but send a warning pulse in UI
+        pass
+
+    conn.execute('UPDATE orders SET status = ? WHERE id = ?', (new_status, order_id))
+    conn.execute('INSERT INTO order_updates (order_id, status) VALUES (?, ?)', (order_id, new_status))
+    conn.commit()
+    conn.close()
+
+    socketio.emit('status_update', {'order_id': order_id, 'new_status': new_status})
+    return jsonify({'success': True})
+
+@app.route('/api/orders/<order_id>', methods=['GET'])
+def api_get_order(order_id):
+    conn = get_db()
+    order = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,)).fetchone()
+    updates = conn.execute('SELECT * FROM order_updates WHERE order_id = ? ORDER BY timestamp DESC', (order_id,)).fetchall()
+    conn.close()
+
+    if not order:
+        return jsonify({'error': 'Order not found'}), 404
+
+    return jsonify({
+        'order': dict(order),
+        'updates': [dict(u) for u in updates]
+    })
+
+@app.route('/api/orders/phone/<phone>', methods=['GET'])
+def api_get_order_by_phone(phone):
+    conn = get_db()
+    order = conn.execute('SELECT id FROM orders WHERE phone = ? ORDER BY created_at DESC LIMIT 1', (phone,)).fetchone()
+    conn.close()
+
+    if not order:
+        return jsonify({'error': 'No orders found for this identifier'}), 404
+
+    return jsonify({'order_id': order['id']})
+
+@app.route('/api/stats', methods=['GET'])
+def api_get_stats():
+    """Returns summarized data for dashboard analytics."""
+    conn = get_db()
+    orders = conn.execute('SELECT * FROM orders').fetchall()
+    conn.close()
+    
+    # Basic math in Python for demo; could be SQL
+    total_revenue = sum(o['amount'] for o in orders if o['payment_status'] == 'Paid')
+    in_progress   = sum(1 for o in orders if o['status'] not in ['Delivered', 'Ready'])
+    ready         = sum(1 for o in orders if o['status'] == 'Ready')
+    
+    # Chart data (dummy grouping by date for now)
+    # real implementation would group by date(created_at)
+    from collections import Counter
+    dates = [o['created_at'].split(' ')[0] for o in orders]
+    chart_data = [{'date': d, 'orders': c} for d, c in Counter(dates).items()]
+
+    return jsonify({
+        'revenue': total_revenue,
+        'in_progress': in_progress,
+        'ready': ready,
+        'total_orders': len(orders),
+        'chart_data': sorted(chart_data, key=lambda x: x['date'])[-7:] # Last 7 days
+    })
+
+# ---------------------------------------------------------------------------
 # STAFF PORTAL — Auth
 # ---------------------------------------------------------------------------
 
@@ -225,8 +483,8 @@ def staff_dashboard():
     conn = get_db()
     orders = conn.execute('SELECT * FROM orders ORDER BY created_at DESC').fetchall()
     total   = len(orders)
-    in_prog = sum(1 for o in orders if o['status'] not in ['Delivered', 'Ready for Pickup'])
-    ready   = sum(1 for o in orders if o['status'] == 'Ready for Pickup')
+    in_prog = sum(1 for o in orders if o['status'] not in ['Delivered', 'Ready'])
+    ready   = sum(1 for o in orders if o['status'] == 'Ready')
     delivered = sum(1 for o in orders if o['status'] == 'Delivered')
     revenue = sum(o['amount'] for o in orders if o['payment_status'] == 'Paid')
 
@@ -462,7 +720,7 @@ def admin():
     
     # Active orders (not delivered)
     active = sum(1 for o in orders if o['status'] != 'Delivered')
-    pending_delivery = sum(1 for o in orders if o['status'] == 'Ready for Pickup')
+    pending_delivery = sum(1 for o in orders if o['status'] == 'Ready')
     
     conn.close()
     

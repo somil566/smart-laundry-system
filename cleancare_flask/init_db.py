@@ -31,6 +31,10 @@ def init_db():
             status TEXT NOT NULL,
             amount REAL NOT NULL DEFAULT 0.0,
             payment_status TEXT NOT NULL DEFAULT 'Unpaid',
+            priority_level TEXT NOT NULL DEFAULT 'Standard',
+            service_type TEXT NOT NULL DEFAULT 'General',
+            address TEXT,
+            notes TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     ''')
@@ -41,7 +45,37 @@ def init_db():
             order_id TEXT NOT NULL,
             status TEXT NOT NULL,
             timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            staff_id INTEGER,
             FOREIGN KEY(order_id) REFERENCES orders(id)
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE staff_performance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            staff_id INTEGER NOT NULL,
+            tasks_completed INTEGER DEFAULT 0,
+            avg_time_seconds REAL DEFAULT 0.0,
+            efficiency_score REAL DEFAULT 0.0,
+            last_updated DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(staff_id) REFERENCES users(id)
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE machinery (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Operational',
+            assigned_order_id TEXT,
+            cycle_start_time DATETIME,
+            expected_end_time DATETIME,
+            usage_count INTEGER DEFAULT 0,
+            last_service DATE,
+            notes TEXT,
+            added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(assigned_order_id) REFERENCES orders(id)
         )
     ''')
 
@@ -66,32 +100,20 @@ def init_db():
         )
     ''')
 
-    cursor.execute('''
-        CREATE TABLE machinery (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            type TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'Operational',
-            last_service DATE,
-            notes TEXT,
-            added_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-
     # Seed users
     cursor.execute("INSERT INTO users (username, password, role) VALUES ('admin@gmail.com', 'admin123', 'admin')")
     cursor.execute("INSERT INTO users (username, password, role) VALUES ('staff', 'staff123', 'staff')")
 
-    # Seed orders with INR amounts
+    # Seed orders with Priority Levels
     orders = [
-        ('LD-00001', 'Priya Sharma',   '9876543210', 5,  'Received',          245.0, 'Unpaid'),
-        ('LD-00002', 'Rahul Gupta',    '9123456780', 12, 'Washing',           588.0, 'Paid'),
-        ('LD-00003', 'Anita Desai',    '9988776655', 3,  'Ready for Pickup',  147.0, 'Unpaid'),
-        ('LD-00004', 'Suresh Kumar',   '9871234560', 8,  'Drying',            392.0, 'Unpaid'),
-        ('LD-00005', 'Meena Joshi',    '9012345678', 6,  'Ironing',           294.0, 'Paid'),
+        ('LD-00001', 'Priya Sharma',   '9876543210', 5,  'Received',          245.0, 'Unpaid', 'Standard', 'Wash & Fold'),
+        ('LD-00002', 'Rahul Gupta',    '9123456780', 12, 'Washing',           588.0, 'Paid',   'Express',  'Wash & Fold'),
+        ('LD-00003', 'Anita Desai',    '9988776655', 3,  'Ready for Pickup',  147.0, 'Unpaid', 'VIP',      'Dry Clean'),
+        ('LD-00004', 'Suresh Kumar',   '9871234560', 8,  'Drying',            392.0, 'Unpaid', 'Standard', 'Wash & Fold'),
+        ('LD-00005', 'Meena Joshi',    '9012345678', 6,  'Ironing',           294.0, 'Paid',   'Standard', 'Ironing'),
     ]
     cursor.executemany(
-        "INSERT INTO orders (id, customer_name, phone, items_count, status, amount, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO orders (id, customer_name, phone, items_count, status, amount, payment_status, priority_level, service_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         orders
     )
 
