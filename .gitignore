@@ -1,29 +1,27 @@
-# Python
-__pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-*.env
+# Environment & Secrets
 .env
-venv/
-env/
-*.egg-info/
-dist/
-build/
+.env.*
+!.env.example
 
 # Node.js
 node_modules/
 .npm/
 npm-debug.log*
+dist/
+build/
 
 # Database files
 *.db
 *.sqlite3
 
-# IDE
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+
+# IDE & OS
 .vscode/
 .idea/
-
-# OS
 .DS_Store
 Thumbs.db

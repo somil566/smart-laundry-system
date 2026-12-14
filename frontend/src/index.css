@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --color-turquoise: #40E0D0;
+  --color-teal-primary: #008080;
+  --color-teal-dark: #006666;
+  --color-teal-soft: #E6F3F2;
+  --color-bg-light: #F8F9FA;
+  --color-warning: #D0342C;
+  --color-success: #22BB33;
+
+  --font-serif: "Inria Serif", Georgia, serif;
+  --font-title: "Montserrat", sans-serif;
+  --font-sans: "Open Sans", "Roboto", sans-serif;
+}
+
+@layer base {
+  body {
+    background-color: #F8F9FA;
+    color: #1E293B;
+    font-family: "Open Sans", "Roboto", sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+
+  h1, h2, .font-heading {
+    font-family: "Inria Serif", Georgia, serif;
+  }
+}
+
+.loop-mint-aura {
+  background: radial-gradient(circle at 50% 15%, rgba(64, 224, 208, 0.16) 0%, rgba(230, 243, 242, 0.55) 45%, #F8F9FA 100%);
+}
+
+.loop-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(0, 128, 128, 0.22);
+  border-radius: 16px;
+  box-shadow: 0 4px 14px rgba(0, 128, 128, 0.06);
+}
+
+.loop-soft-card {
+  background: #E8F3F2;
+  border: 1px solid rgba(0, 128, 128, 0.22);
+  border-radius: 16px;
+}
+
+.loop-btn-primary {
+  background-color: #008080;
+  color: #FFFFFF;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  border-radius: 14px;
+  box-shadow: 0 4px 12px rgba(0, 128, 128, 0.22);
+  transition: all 0.2s ease;
+}
+
+.loop-btn-primary:hover:not(:disabled) {
+  background-color: #006666;
+  transform: translateY(-1px);
+}
+
+.loop-btn-primary:disabled {
+  background-color: #9BC9C9;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.fade-in {
+  animation: fadeIn 0.28s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}

@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: laundry-loop
+    env: node
+    plan: starter
+    buildCommand: cd backend && npm install && cd ../frontend && npm install && npm run build
+    startCommand: cd backend && node server.js
+    disk:
+      name: laundry-loop-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_PATH
+        value: /data/laundry_loop.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_ENCRYPTION_KEY
+        generateValue: true
+      - key: ADMIN_SECRET_PATH
+        value: /ll-portal-d2fb4179
+      - key: ADMIN_GATE_KEY
+        generateValue: true
