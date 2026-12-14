@@ -999,16 +999,26 @@ export default {
         const adminProvUpdateMatch = subPath.match(/^\/providers\/(\d+)$/);
         if (adminProvUpdateMatch && request.method === 'PUT') {
           const provId = Number(adminProvUpdateMatch[1]);
-          const { name, area, price_per_kg, badge_text, pricing } = await readBody(request);
+          const { name, area, distance_km, price_per_kg, badge_text, categories, pricing } = await readBody(request);
           await env.DB.prepare(
-            'UPDATE providers SET name = COALESCE(?, name), area = COALESCE(?, area), price_per_kg = COALESCE(?, price_per_kg), badge_text = COALESCE(?, badge_text), pricing_json = COALESCE(?, pricing_json) WHERE id = ?'
+            `UPDATE providers
+             SET name = COALESCE(?, name),
+                 area = COALESCE(?, area),
+                 distance_km = COALESCE(?, distance_km),
+                 price_per_kg = COALESCE(?, price_per_kg),
+                 badge_text = COALESCE(?, badge_text),
+                 categories_json = COALESCE(?, categories_json),
+                 pricing_json = COALESCE(?, pricing_json)
+             WHERE id = ?`
           )
             .bind(
-              name || null,
-              area || null,
-              price_per_kg !== undefined ? Number(price_per_kg) : null,
-              badge_text || null,
-              pricing ? JSON.stringify(pricing) : null,
+              name ? name.trim() : null,
+              area ? area.trim() : null,
+              distance_km !== undefined && distance_km !== '' ? Number(distance_km) : null,
+              price_per_kg !== undefined && price_per_kg !== '' ? Number(price_per_kg) : null,
+              badge_text !== undefined ? badge_text : null,
+              Array.isArray(categories) ? JSON.stringify(categories) : null,
+              Array.isArray(pricing) ? JSON.stringify(pricing) : null,
               provId
             )
             .run();

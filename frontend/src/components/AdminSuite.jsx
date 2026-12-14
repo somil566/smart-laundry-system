@@ -4,7 +4,7 @@ import { useLoop } from '../context/LoopContext';
 import LoopLogo from './LoopLogo';
 import {
   ClipboardList, Eye, EyeOff, LogOut, Package, Store,
-  MessageSquare, Users, RefreshCw, Send, Trash2, Plus
+  MessageSquare, Users, RefreshCw, Send, Trash2, Plus, Pencil, Check, X
 } from 'lucide-react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip
@@ -106,7 +106,7 @@ export function AdminLogin() {
 }
 
 export function AdminDashboard() {
-  const { API_BASE_URL, ADMIN_PATH, adminUser, adminLogout, getAdminHeaders, socket } = useLoop();
+  const { API_BASE_URL, ADMIN_PATH, adminUser, adminLogout, getAdminHeaders, socket, fetchProviders } = useLoop();
   const [tab, setTab] = useState('orders');
   const [stats, setStats] = useState({ revenue: 0, ongoing: 0, completed: 0, total_orders: 0, active_subscriptions: 0, active_sessions: 0, chart_data: [] });
   const [orders, setOrders] = useState([]);
@@ -115,7 +115,9 @@ export function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [messages, setMessages] = useState([]);
   const [replyText, setReplyText] = useState('');
-  const [newProvider, setNewProvider] = useState({ name: '', area: '', price_per_kg: 12 });
+  const [editingProvider, setEditingProvider] = useState(null);
+  const [savingProvider, setSavingProvider] = useState(false);
+  const [newProvider, setNewProvider] = useState({ name: '', area: '', price_per_kg: 49 });
   const [newUser, setNewUser] = useState({ name: '', email: '', phone: '', password: '', role: 'provider' });
   const navigate = useNavigate();
 
@@ -224,8 +226,113 @@ export function AdminDashboard() {
     });
     if (res.ok) {
       toast.success('Laundry provider added');
-      setNewProvider({ name: '', area: '', price_per_kg: 12 });
+      setNewProvider({ name: '', area: '', price_per_kg: 49 });
       loadAll();
+      fetchProviders();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to add provider');
+    }
+  };
+
+  const startEditProvider = (provider) => {
+    setEditingProvider({
+      id: provider.id,
+      name: provider.name || '',
+      area: provider.area || '',
+      distance_km: provider.distance_km ?? 2.0,
+      price_per_kg: provider.price_per_kg ?? 49,
+      badge_text: provider.badge_text || 'Free pickup & deliver',
+      pricing: (provider.pricing || []).map((item) => ({ ...item }))
+    });
+  };
+
+  const updateEditItem = (idx, field, value) => {
+    setEditingProvider((prev) => {
+      if (!prev) return prev;
+      const nextPricing = prev.pricing.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              [field]: field === 'price' ? Math.max(0, Number(value || 0)) : value,
+              ...(field === 'name'
+                ? { item_key: String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '_') }
+                : {})
+            }
+          : item
+      );
+      return { ...prev, pricing: nextPricing };
+    });
+  };
+
+  const addEditItem = () => {
+    setEditingProvider((prev) =>
+      prev
+        ? {
+            ...prev,
+            pricing: [
+              ...prev.pricing,
+              { item_key: `item_${prev.pricing.length + 1}`, name: '', service: 'Wash & Iron', price: 30 }
+            ]
+          }
+        : prev
+    );
+  };
+
+  const removeEditItem = (idx) => {
+    setEditingProvider((prev) =>
+      prev
+        ? {
+            ...prev,
+            pricing: prev.pricing.filter((_, i) => i !== idx)
+          }
+        : prev
+    );
+  };
+
+  const handleSaveProvider = async (e) => {
+    e.preventDefault();
+    if (!editingProvider) return;
+    if (!editingProvider.name.trim() || !editingProvider.area.trim()) {
+      toast.error('Provider name and area are required');
+      return;
+    }
+
+    const cleanedPricing = editingProvider.pricing
+      .filter((item) => item.name && item.name.trim())
+      .map((item) => ({
+        item_key: item.item_key || item.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        name: item.name.trim(),
+        service: (item.service || 'Wash & Iron').trim(),
+        price: Math.max(1, Number(item.price || 1))
+      }));
+
+    setSavingProvider(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/providers/${editingProvider.id}`, {
+        method: 'PUT',
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          name: editingProvider.name.trim(),
+          area: editingProvider.area.trim(),
+          distance_km: Number(editingProvider.distance_km || 0),
+          price_per_kg: Number(editingProvider.price_per_kg || 0),
+          badge_text: editingProvider.badge_text.trim(),
+          pricing: cleanedPricing
+        })
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || 'Failed to update provider');
+      }
+      toast.success(`Updated ${editingProvider.name.trim()}`);
+      setEditingProvider(null);
+      loadAll();
+      fetchProviders();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSavingProvider(false);
     }
   };
 
@@ -433,26 +540,183 @@ export function AdminDashboard() {
         {tab === 'providers' && (
           <div className="space-y-6 fade-in">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {providers.map((p) => (
-                <div key={p.id} className="loop-card p-5 space-y-2">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h3 className="font-bold text-slate-900">{p.name}</h3>
-                      <p className="text-xs text-slate-500">{p.area} • {p.distance_km} km</p>
+              {providers.map((p) => {
+                const isEditing = editingProvider?.id === p.id;
+                if (isEditing) {
+                  return (
+                    <form
+                      key={p.id}
+                      onSubmit={handleSaveProvider}
+                      className="loop-card p-5 space-y-4 border-[#008080]/40 bg-white"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-[#008080]">
+                          Edit Provider
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="submit"
+                            disabled={savingProvider}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#008080] text-white text-xs font-semibold hover:bg-[#006666]"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            {savingProvider ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingProvider(null)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            <X className="w-3.5 h-3.5" /> Cancel
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Provider Name</label>
+                          <input
+                            required
+                            type="text"
+                            value={editingProvider.name}
+                            onChange={(e) => setEditingProvider({ ...editingProvider, name: e.target.value })}
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#008080]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Area</label>
+                          <input
+                            required
+                            type="text"
+                            value={editingProvider.area}
+                            onChange={(e) => setEditingProvider({ ...editingProvider, area: e.target.value })}
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#008080]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Price / Kg (₹)</label>
+                          <input
+                            required
+                            type="number"
+                            min="1"
+                            value={editingProvider.price_per_kg}
+                            onChange={(e) => setEditingProvider({ ...editingProvider, price_per_kg: e.target.value })}
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#008080]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">Distance (km)</label>
+                          <input
+                            required
+                            type="number"
+                            step="0.1"
+                            min="0.1"
+                            value={editingProvider.distance_km}
+                            onChange={(e) => setEditingProvider({ ...editingProvider, distance_km: e.target.value })}
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#008080]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Highlight Tag</label>
+                        <input
+                          type="text"
+                          value={editingProvider.badge_text}
+                          onChange={(e) => setEditingProvider({ ...editingProvider, badge_text: e.target.value })}
+                          placeholder="e.g. Free pickup & deliver"
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#008080]"
+                        />
+                      </div>
+
+                      <div className="space-y-2 pt-1 border-t border-slate-100">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-slate-600">Item Pricing (₹)</span>
+                          <button
+                            type="button"
+                            onClick={addEditItem}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#008080] hover:underline"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add Item
+                          </button>
+                        </div>
+                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                          {editingProvider.pricing.map((item, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                              <input
+                                required
+                                type="text"
+                                placeholder="Item"
+                                value={item.name}
+                                onChange={(e) => updateEditItem(idx, 'name', e.target.value)}
+                                className="col-span-4 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#008080]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Service"
+                                value={item.service}
+                                onChange={(e) => updateEditItem(idx, 'service', e.target.value)}
+                                className="col-span-4 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#008080]"
+                              />
+                              <input
+                                required
+                                type="number"
+                                min="1"
+                                placeholder="₹"
+                                value={item.price}
+                                onChange={(e) => updateEditItem(idx, 'price', e.target.value)}
+                                className="col-span-3 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#008080]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeEditItem(idx)}
+                                className="col-span-1 p-1.5 text-slate-400 hover:text-rose-600 flex justify-center"
+                                title="Remove item"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div key={p.id} className="loop-card p-5 space-y-2.5">
+                    <div className="flex justify-between items-start gap-3">
+                      <div>
+                        <h3 className="font-bold text-slate-900">{p.name}</h3>
+                        <p className="text-xs text-slate-500">
+                          {p.area} • {p.distance_km} km
+                          {p.badge_text ? ` • ${p.badge_text}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-1 rounded-full bg-[#E8F3F2] text-[#008080] text-xs font-bold">
+                          ₹{p.price_per_kg} / Kg
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startEditProvider(p)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#008080]"
+                          title="Edit provider & pricing"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-[#E8F3F2] text-[#008080] text-xs font-bold">
-                      ₹{p.price_per_kg} / Kg
-                    </span>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(p.pricing || []).map((item, idx) => (
+                        <span key={`${item.name}-${idx}`} className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                          {item.name}: <b>₹{item.price}</b>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {(p.pricing || []).map((item) => (
-                      <span key={item.name} className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                        {item.name}: <b>₹{item.price}</b>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {adminUser?.role === 'admin' && (

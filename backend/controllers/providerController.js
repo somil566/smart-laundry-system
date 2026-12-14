@@ -47,16 +47,26 @@ const getProviderById = async (req, res) => {
 };
 
 const updateProvider = async (req, res) => {
-    const { name, area, price_per_kg, badge_text, pricing } = req.body;
+    const { name, area, distance_km, price_per_kg, badge_text, categories, pricing } = req.body;
     try {
         await db.execute(
-            'UPDATE providers SET name = COALESCE(?, name), area = COALESCE(?, area), price_per_kg = COALESCE(?, price_per_kg), badge_text = COALESCE(?, badge_text), pricing_json = COALESCE(?, pricing_json) WHERE id = ?',
+            `UPDATE providers
+             SET name = COALESCE(?, name),
+                 area = COALESCE(?, area),
+                 distance_km = COALESCE(?, distance_km),
+                 price_per_kg = COALESCE(?, price_per_kg),
+                 badge_text = COALESCE(?, badge_text),
+                 categories_json = COALESCE(?, categories_json),
+                 pricing_json = COALESCE(?, pricing_json)
+             WHERE id = ?`,
             [
-                name || null,
-                area || null,
-                price_per_kg !== undefined ? Number(price_per_kg) : null,
-                badge_text || null,
-                pricing ? JSON.stringify(pricing) : null,
+                name ? name.trim() : null,
+                area ? area.trim() : null,
+                distance_km !== undefined && distance_km !== '' ? Number(distance_km) : null,
+                price_per_kg !== undefined && price_per_kg !== '' ? Number(price_per_kg) : null,
+                badge_text !== undefined ? badge_text : null,
+                Array.isArray(categories) ? JSON.stringify(categories) : null,
+                Array.isArray(pricing) ? JSON.stringify(pricing) : null,
                 req.params.id
             ]
         );
@@ -77,15 +87,15 @@ const createProvider = async (req, res) => {
                 name.trim(),
                 area.trim(),
                 Number(distance_km || 2.5),
-                Number(price_per_kg || 12),
+                Number(price_per_kg || 49),
                 badge_text || 'Free pickup & deliver',
                 JSON.stringify(categories || ['Laundry', 'Dry Clean', 'Ironing']),
                 JSON.stringify(
                     pricing || [
-                        { item_key: 'shirts', name: 'Shirts', service: 'Wash & Iron', price: 3 },
-                        { item_key: 'pants', name: 'Pants', service: 'Wash & Iron', price: 4 },
-                        { item_key: 'dresses', name: 'Dresses', service: 'Dry clean', price: 6 },
-                        { item_key: 'jeans', name: 'Jeans', service: 'Wash & Iron', price: 9 }
+                        { item_key: 'shirts', name: 'Shirts', service: 'Wash & Iron', price: 30 },
+                        { item_key: 'pants', name: 'Pants', service: 'Wash & Iron', price: 40 },
+                        { item_key: 'dresses', name: 'Dresses', service: 'Dry clean', price: 60 },
+                        { item_key: 'jeans', name: 'Jeans', service: 'Wash & Iron', price: 70 }
                     ]
                 )
             ]
