@@ -1119,13 +1119,19 @@ export default {
 
         if (subPath === '/audit-logs' && request.method === 'GET') {
           const logs = (
-            await env.DB.prepare('SELECT * FROM admin_audit_logs ORDER BY id DESC LIMIT 60').all()
+            await env.DB.prepare(
+              `SELECT a.id, a.admin_id, u.name as admin_name, a.action, a.encrypted_payload, a.created_at
+               FROM admin_audit_logs a
+               LEFT JOIN users u ON a.admin_id = u.id
+               ORDER BY a.id DESC LIMIT 60`
+            ).all()
           ).results || [];
           return json(
             await Promise.all(
               logs.map(async (row) => ({
                 id: row.id,
                 admin_id: row.admin_id,
+                admin_name: row.admin_name || 'System',
                 action: row.action,
                 details: await safeDecrypt(row.encrypted_payload, encKey, { error: 'Decryption key mismatch' }),
                 created_at: row.created_at

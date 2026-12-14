@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useLoop } from '../context/LoopContext';
 import LoopLogo from './LoopLogo';
 import {
-  ShieldCheck, Lock, Eye, EyeOff, LogOut, Package, Store,
+  ClipboardList, Eye, EyeOff, LogOut, Package, Store,
   MessageSquare, Users, RefreshCw, Send, Trash2, Plus
 } from 'lucide-react';
 import {
@@ -52,15 +52,8 @@ export function AdminLogin() {
           </div>
           <h1 className="text-2xl font-bold text-slate-900">Service Provider &amp; Admin</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Separate encrypted management portal for Laundry Loop operations
+            Sign in to manage orders, providers, and accounts
           </p>
-        </div>
-
-        <div className="bg-[#E8F3F2] border border-[#008080]/20 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[#008080]">
-          <span className="flex items-center gap-1.5">
-            <Lock className="w-4 h-4" /> AES-256-GCM Encrypted Session
-          </span>
-          <span>bcrypt-12</span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -98,7 +91,7 @@ export function AdminLogin() {
           </div>
 
           <button type="submit" disabled={loading} className="loop-btn-primary w-full py-3.5 text-sm">
-            {loading ? 'Decrypting & Verifying...' : 'Sign In to Management'}
+            {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
@@ -257,7 +250,7 @@ export function AdminDashboard() {
     ...(adminUser?.role === 'admin'
       ? [
           { id: 'users', label: 'Users', icon: Users },
-          { id: 'security', label: 'AES-256 Security', icon: ShieldCheck }
+          { id: 'audit', label: 'Audit Logs', icon: ClipboardList }
         ]
       : [])
   ];
@@ -269,9 +262,6 @@ export function AdminDashboard() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <LoopLogo size="sm" />
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8F3F2] text-[#008080] text-[11px] font-bold">
-              <Lock className="w-3 h-3" /> Encrypted Admin
-            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -618,13 +608,13 @@ export function AdminDashboard() {
           </div>
         )}
 
-        {/* AES-256 SECURITY TAB */}
-        {tab === 'security' && (
+        {/* AUDIT LOGS TAB */}
+        {tab === 'audit' && (
           <div className="loop-card overflow-hidden fade-in">
             <div className="p-5 bg-[#E8F3F2] border-b border-[#008080]/15 flex justify-between items-center">
               <div>
-                <h3 className="font-bold text-slate-900 text-sm">AES-256-GCM Encrypted Admin Audit Logs</h3>
-                <p className="text-xs text-slate-600">Decrypted dynamically with server-side authenticated cipher</p>
+                <h3 className="font-bold text-slate-900 text-sm">Admin Audit Logs</h3>
+                <p className="text-xs text-slate-600">Recent activity across orders, providers, and accounts</p>
               </div>
               <span className="text-xs font-bold text-[#008080]">{auditLogs.length} events</span>
             </div>
@@ -633,21 +623,19 @@ export function AdminDashboard() {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
                     <th className="px-5 py-3">Action</th>
-                    <th className="px-5 py-3">Admin</th>
-                    <th className="px-5 py-3">Decrypted Details</th>
-                    <th className="px-5 py-3">Cipher</th>
+                    <th className="px-5 py-3">User</th>
+                    <th className="px-5 py-3">Details</th>
+                    <th className="px-5 py-3">Time</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {auditLogs.map((log) => (
                     <tr key={log.id}>
                       <td className="px-5 py-3 font-mono font-bold text-slate-900">{log.action}</td>
-                      <td className="px-5 py-3">{log.admin_name}</td>
+                      <td className="px-5 py-3">{log.admin_name || 'System'}</td>
                       <td className="px-5 py-3 font-mono text-slate-600 max-w-md truncate">{JSON.stringify(log.details)}</td>
-                      <td className="px-5 py-3">
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#22BB33] font-semibold">
-                          {log.encrypted_verified ? 'AES-256-GCM Verified' : 'Error'}
-                        </span>
+                      <td className="px-5 py-3 text-slate-500">
+                        {log.created_at ? new Date(log.created_at).toLocaleString() : '—'}
                       </td>
                     </tr>
                   ))}
