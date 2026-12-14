@@ -178,6 +178,11 @@ export const LoopProvider = ({ children }) => {
   }, [fetchProviders, fetchCustomerOrders]);
 
   useEffect(() => {
+    const socketEnabled = import.meta.env.VITE_ENABLE_SOCKET !== 'false';
+    if (!socketEnabled) {
+      const interval = setInterval(() => fetchCustomerOrders(), 10000);
+      return () => clearInterval(interval);
+    }
     const s = io(API_BASE_URL || window.location.origin);
     setSocket(s);
     s.on('status_update', () => fetchCustomerOrders());

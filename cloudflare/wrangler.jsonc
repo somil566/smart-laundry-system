@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "laundry-loop",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "280f8b427eba6329985b0439b3800a92",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "vars": {
+    "ADMIN_SECRET_PATH": "/ll-portal-d2fb4179"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "laundry-loop-db",
+      "database_id": "7ab8d904-c561-4ea7-a5da-a5e70a84e814"
+    }
+  ]
+}

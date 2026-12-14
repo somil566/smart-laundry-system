@@ -35,9 +35,9 @@ A full-stack laundry discovery, booking, real-time order tracking, and encrypted
 | Layer | Technology |
 | :--- | :--- |
 | **Frontend** | React 19, Vite 8, Tailwind CSS 4, React Router 7, Lucide Icons, Recharts, Socket.IO Client |
-| **Backend** | Node.js, Express 5, Socket.IO 4, JSON Web Tokens, bcryptjs, Node `crypto` (AES-256-GCM) |
-| **Database** | SQLite (`sqlite3`) with automatic schema initialization & seeding |
-| **Deployment** | Single-service Node server (`backend/server.js` serves `frontend/dist`) + `render.yaml` |
+| **Backend** | Node.js, Express 5, Socket.IO 4, JWT, bcryptjs (or Cloudflare Workers + Web Crypto PBKDF2-SHA256) |
+| **Database** | SQLite (`sqlite3`) locally or **Cloudflare D1** SQLite (`laundry-loop-db`) serverless |
+| **Deployment** | **Cloudflare Workers + Static Assets + D1 ($0 Free Tier)** in `cloudflare/` or Render Blueprint (`render.yaml`) |
 
 ---
 
@@ -52,6 +52,15 @@ A full-stack laundry discovery, booking, real-time order tracking, and encrypted
 │   ├── utils/                   # AES-256-GCM crypto helpers & encrypted audit logging
 │   ├── .env.example             # Backend environment template
 │   └── server.js                # Express + Socket.IO + production static server
+├── cloudflare/                    # 100% Serverless Cloudflare Workers + D1 ($0 Free Tier)
+│   ├── src/
+│   │   ├── index.js               # Worker API, D1 rate limits, hidden gate & SPA fallback
+│   │   ├── crypto.js              # Web Crypto AES-256-GCM, PBKDF2-SHA256 & HS256 JWT
+│   │   └── seed.js                # Idempotent D1 schema & INR sample data initializer
+│   ├── scripts/build.mjs          # Builds frontend (polling mode) into cloudflare/public
+│   ├── schema.sql                 # Cloudflare D1 SQLite schema
+│   ├── wrangler.jsonc             # Workers + Static Assets + D1 binding config
+│   └── .dev.vars.example          # Local Cloudflare Worker secrets template
 ├── frontend/
 │   ├── src/
 │   │   ├── components/          # Customer screens & hidden Admin/Provider suite
@@ -105,6 +114,35 @@ npm run dev
 ### Default Seeded Demo Accounts
 - **Customer Demo:** `johnmichael@gmail.com` / `john123` (Wallet: `₹1250`, Plan: `Pro`)
 - **Admin Demo:** `admin@laundryloop.com` / `adminpassword` *(accessible only via your configured `VITE_ADMIN_PATH/login`)*
+
+---
+
+## Deploying to Cloudflare ($0 Free Tier: Workers + Static Assets + D1)
+
+A dedicated Cloudflare Workers backend + Static Assets configuration is in `cloudflare/`:
+- **D1 Database:** `laundry-loop-db` (`schema.sql`, auto-seeded on first request via `cloudflare/src/seed.js`)
+- **Web Crypto Security:** Uses native `crypto.subtle` (`AES-256-GCM`, `PBKDF2-SHA256`, `HMAC-SHA256`) so it stays well within the Workers Free Tier 10ms CPU limit.
+- **Polling Fallback:** When built with `VITE_ENABLE_SOCKET=false` (`cloudflare/scripts/build.mjs`), the React UI switches cleanly from Socket.IO to HTTP polling.
+
+### Option A — Deploy via Wrangler CLI
+```bash
+cd cloudflare
+npm install
+npx wrangler login
+
+# Set production secrets (once)
+npx wrangler secret put JWT_SECRET
+npx wrangler secret put ADMIN_ENCRYPTION_KEY
+npx wrangler secret put ADMIN_GATE_KEY
+
+# Build SPA assets and deploy Worker + D1 + Assets
+npm run deploy
+```
+
+### Option B — Auto-Deploy via GitHub (Cloudflare Workers Builds)
+1. In the Cloudflare Dashboard open **Compute (Workers) → Create → Import a repository** and select `somil566/smart-laundry-system`.
+2. Set **Root directory** to `cloudflare`, **Build command** to `npm install && npm run build`, and **Deploy command** to `npx wrangler deploy`.
+3. Add build environment variables `VITE_ADMIN_PATH` & `VITE_ADMIN_GATE_KEY` (and runtime secrets `JWT_SECRET`, `ADMIN_ENCRYPTION_KEY`, `ADMIN_GATE_KEY`).
 
 ---
 

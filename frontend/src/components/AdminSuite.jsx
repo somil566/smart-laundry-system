@@ -163,7 +163,10 @@ export function AdminDashboard() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (!socket) return;
+    if (!socket) {
+      const interval = setInterval(() => loadAll(), 8000);
+      return () => clearInterval(interval);
+    }
     const refresh = () => loadAll();
     socket.on('new_order', refresh);
     socket.on('status_update', refresh);

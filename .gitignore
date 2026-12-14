@@ -2,6 +2,14 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+.wrangler-cfg/
+.cloudflare/
+cloudflare/public/
+cloudflare/dist-bundle/
 
 # Node.js
 node_modules/

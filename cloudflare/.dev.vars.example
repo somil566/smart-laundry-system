@@ -1,0 +1,4 @@
+JWT_SECRET=replace-with-64-char-hex-secret
+ADMIN_ENCRYPTION_KEY=replace-with-64-char-hex-aes-key
+ADMIN_SECRET_PATH=/ll-portal-secret
+ADMIN_GATE_KEY=replace-with-32-char-hex-gate-key

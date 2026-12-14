@@ -21,7 +21,10 @@ export default function CustomerChat() {
 
   useEffect(() => {
     fetchMessages();
-    if (!socket) return;
+    if (!socket) {
+      const interval = setInterval(() => fetchMessages(), 5000);
+      return () => clearInterval(interval);
+    }
     const onMsg = (msg) => {
       if (msg.order_id && activeOrderId && msg.order_id === activeOrderId) {
         setMessages((prev) => [...prev, msg]);

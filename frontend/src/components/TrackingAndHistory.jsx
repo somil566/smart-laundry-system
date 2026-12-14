@@ -53,7 +53,10 @@ export function LiveTracking() {
 
   useEffect(() => {
     fetchOrder();
-    if (!socket) return;
+    if (!socket) {
+      const interval = setInterval(() => fetchOrder(verifyPhone), 8000);
+      return () => clearInterval(interval);
+    }
     const onUpdate = (ev) => {
       if (String(ev.order_id).toUpperCase() === String(id).replace(/^#/, '').toUpperCase()) {
         fetchOrder(verifyPhone);
