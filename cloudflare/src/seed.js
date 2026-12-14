@@ -94,6 +94,8 @@ const SCHEMA_STATEMENTS = [
     phone_hash TEXT,
     password TEXT NOT NULL,
     role TEXT CHECK(role IN ('admin', 'provider', 'customer')) DEFAULT 'customer',
+    auth_provider TEXT DEFAULT 'password',
+    google_sub TEXT,
     wallet_balance REAL DEFAULT 1250.0,
     subscription_plan TEXT DEFAULT 'None',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -133,6 +135,7 @@ const SCHEMA_STATEMENTS = [
     customer_id INTEGER,
     session_id TEXT,
     customer_name TEXT NOT NULL,
+    customer_email TEXT,
     phone TEXT NOT NULL,
     phone_hash TEXT,
     provider_id INTEGER,
@@ -194,6 +197,26 @@ const SCHEMA_STATEMENTS = [
     rate_key TEXT PRIMARY KEY,
     count INTEGER NOT NULL DEFAULT 1,
     window_start INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS email_otps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS notification_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT,
+    channel TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    subject TEXT,
+    message TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_detail TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`
 ];
 
@@ -210,12 +233,26 @@ export async function ensureInitialized(env) {
   let existingProvider = null;
   try {
     existingProvider = await db.prepare('SELECT id FROM providers LIMIT 1').first();
+    await db.prepare('SELECT id FROM notification_logs LIMIT 1').first();
+    await db.prepare('SELECT id FROM email_otps LIMIT 1').first();
   } catch {
     needsSchema = true;
   }
 
   if (needsSchema) {
     await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+    // Safe column additions for existing tables
+    const userCols = (await db.prepare('PRAGMA table_info(users)').all()).results?.map((c) => c.name) || [];
+    if (!userCols.includes('auth_provider')) {
+      await db.prepare("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'password'").run();
+    }
+    if (!userCols.includes('google_sub')) {
+      await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run();
+    }
+    const orderCols = (await db.prepare('PRAGMA table_info(orders)').all()).results?.map((c) => c.name) || [];
+    if (!orderCols.includes('customer_email')) {
+      await db.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();
+    }
     existingProvider = await db.prepare('SELECT id FROM providers LIMIT 1').first();
   }
 

@@ -12,6 +12,7 @@ import {
   verifyJwt,
   verifyPassword
 } from './crypto.js';
+import { dispatchCustomerNotification, sendEmail } from './notifications.js';
 import { ensureInitialized } from './seed.js';
 
 const TRACKING_STAGES = [
@@ -283,6 +284,49 @@ async function parseOrder(row, encKey) {
   };
 }
 
+async function buildCustomerAuthPayload(env, user, guestSessionId = null) {
+  const encKey = env.ADMIN_ENCRYPTION_KEY;
+  const sid = await createActiveSession(env, user.id, user.role || 'customer', { email: user.email });
+  if (guestSessionId) {
+    await env.DB.prepare(
+      'UPDATE orders SET customer_id = ? WHERE session_id = ? AND customer_id IS NULL'
+    )
+      .bind(user.id, guestSessionId)
+      .run();
+  }
+  const addrRows = (
+    await env.DB.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, id DESC')
+      .bind(user.id)
+      .all()
+  ).results;
+  const addresses = await Promise.all(
+    (addrRows || []).map(async (a) => ({
+      ...a,
+      full_address: await safeDecrypt(a.full_address, encKey, '')
+    }))
+  );
+  const decryptedPhone = await safeDecrypt(user.phone, encKey, '');
+  const token = await signJwt(
+    { id: user.id, role: 'customer', name: user.name, email: user.email, sid },
+    env.JWT_SECRET,
+    7 * 24 * 60 * 60
+  );
+  return {
+    token,
+    sessionToken: await encryptData({ sid, issuedAt: Date.now() }, encKey),
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: decryptedPhone,
+      role: user.role || 'customer',
+      wallet_balance: user.wallet_balance ?? 1250,
+      subscription_plan: user.subscription_plan || 'None'
+    },
+    addresses
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -319,6 +363,22 @@ export default {
 
       const auth = await resolveAuthContext(request, env);
 
+      // --- Public Auth Providers Discovery ---
+      if (pathname === '/api/auth/providers' && request.method === 'GET') {
+        const googleClientId = (env.GOOGLE_CLIENT_ID || '').trim();
+        const smsConfigured = Boolean(
+          env.FAST2SMS_API_KEY ||
+            (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM_NUMBER)
+        );
+        return json({
+          googleEnabled: Boolean(googleClientId),
+          googleClientId,
+          emailOtpEnabled: true,
+          emailDeliveryConfigured: Boolean(env.RESEND_API_KEY),
+          smsDeliveryConfigured: smsConfigured
+        });
+      }
+
       // --- Session Issuance ---
       if (pathname === '/api/auth/session' && request.method === 'POST') {
         if (auth.sessionId) {
@@ -339,6 +399,176 @@ export default {
           sessionToken: await encryptData({ sid, issuedAt: Date.now() }, encKey),
           active: true
         });
+      }
+
+      // --- Google Sign-In / Auto Sign-Up ---
+      if (pathname === '/api/auth/google' && request.method === 'POST') {
+        const authRl = await checkRateLimit(env, `auth:${ip}`, 15, 15 * 60 * 1000, ctx);
+        if (!authRl.allowed) {
+          return json({ message: 'Too many authentication attempts. Try again in 15 minutes.' }, 429);
+        }
+
+        const expectedClientId = (env.GOOGLE_CLIENT_ID || '').trim();
+        if (!expectedClientId) {
+          return json({ message: 'Google Sign-In is not configured yet (missing GOOGLE_CLIENT_ID)' }, 503);
+        }
+        const { credential } = await readBody(request);
+        if (!credential || typeof credential !== 'string') {
+          return json({ message: 'Google credential token is required' }, 400);
+        }
+
+        const verifyRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+        );
+        const profile = await verifyRes.json().catch(() => ({}));
+        if (!verifyRes.ok || !profile.email || (profile.email_verified !== 'true' && profile.email_verified !== true)) {
+          return json({ message: 'Invalid or unverified Google account token' }, 401);
+        }
+        if (profile.aud !== expectedClientId) {
+          return json({ message: 'Google token audience mismatch' }, 401);
+        }
+
+        const email = profile.email.trim().toLowerCase();
+        let user = await env.DB.prepare(
+          'SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR google_sub = ? LIMIT 1'
+        )
+          .bind(email, profile.sub || '')
+          .first();
+
+        if (!user) {
+          const randomPw = await hashPassword(generateRandomHex(24));
+          const displayName = (profile.name || email.split('@')[0]).trim();
+          const insertRes = await env.DB.prepare(
+            `INSERT INTO users (name, email, phone, phone_hash, password, role, auth_provider, google_sub, wallet_balance, subscription_plan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(displayName, email, '', null, randomPw, 'customer', 'google', profile.sub || '', 1250.0, 'None')
+            .run();
+          user = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+            .bind(insertRes.meta?.last_row_id)
+            .first();
+        } else if (!user.google_sub && profile.sub) {
+          await env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ?')
+            .bind(profile.sub, user.id)
+            .run();
+        }
+
+        return json(await buildCustomerAuthPayload(env, user, auth.sessionId));
+      }
+
+      // --- Email OTP Request (Passwordless Sign-In / Auto Sign-Up) ---
+      if (pathname === '/api/auth/email-otp/request' && request.method === 'POST') {
+        const authRl = await checkRateLimit(env, `auth:${ip}`, 15, 15 * 60 * 1000, ctx);
+        if (!authRl.allowed) {
+          return json({ message: 'Too many authentication attempts. Try again in 15 minutes.' }, 429);
+        }
+
+        const body = await readBody(request);
+        const email = (body.email || '').trim().toLowerCase();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({ message: 'Please enter a valid email address' }, 400);
+        }
+
+        const rand = new Uint32Array(1);
+        crypto.getRandomValues(rand);
+        const code = String((rand[0] % 900000) + 100000);
+        const codeHash = await hashLookup(`otp:${email}:${code}`, encKey);
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.batch([
+          env.DB.prepare('UPDATE email_otps SET used = 1 WHERE LOWER(email) = LOWER(?)').bind(email),
+          env.DB.prepare(
+            'INSERT INTO email_otps (email, code_hash, expires_at, used) VALUES (?, ?, ?, 0)'
+          ).bind(email, codeHash, expiresAt)
+        ]);
+
+        const emailRes = await sendEmail(
+          {
+            to: email,
+            subject: 'Your Laundry Loop sign-in code',
+            text: `Your Laundry Loop verification code is: ${code}\n\nThis code expires in 10 minutes.`
+          },
+          env
+        );
+
+        if (emailRes.ok) {
+          return json({ success: true, delivery: 'email', message: `Verification code sent to ${email}` });
+        }
+
+        const isLocal = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+        if (isLocal && emailRes.status === 'not_configured') {
+          return json({
+            success: true,
+            delivery: 'preview',
+            devOtpPreview: code,
+            message: 'Email provider not configured yet — using local preview code.'
+          });
+        }
+
+        return json(
+          { message: `Could not send verification email (${emailRes.error || 'email service error'})` },
+          502
+        );
+      }
+
+      // --- Email OTP Verify ---
+      if (pathname === '/api/auth/email-otp/verify' && request.method === 'POST') {
+        const authRl = await checkRateLimit(env, `auth:${ip}`, 15, 15 * 60 * 1000, ctx);
+        if (!authRl.allowed) {
+          return json({ message: 'Too many authentication attempts. Try again in 15 minutes.' }, 429);
+        }
+
+        const body = await readBody(request);
+        const email = (body.email || '').trim().toLowerCase();
+        const code = String(body.code || '').trim();
+        const cleanName = (body.name || '').trim();
+        const cleanPhone = (body.phone || '').trim();
+
+        if (!email || !code) {
+          return json({ message: 'Email and 6-digit code are required' }, 400);
+        }
+
+        const codeHash = await hashLookup(`otp:${email}:${code}`, encKey);
+        const otpRow = await env.DB.prepare(
+          'SELECT * FROM email_otps WHERE LOWER(email) = LOWER(?) AND code_hash = ? AND used = 0 AND expires_at > ? ORDER BY id DESC LIMIT 1'
+        )
+          .bind(email, codeHash, Date.now())
+          .first();
+
+        if (!otpRow) {
+          return json({ message: 'Invalid or expired verification code' }, 401);
+        }
+        await env.DB.prepare('UPDATE email_otps SET used = 1 WHERE id = ?').bind(otpRow.id).run();
+
+        let user = await env.DB.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1')
+          .bind(email)
+          .first();
+
+        if (!user) {
+          const randomPw = await hashPassword(generateRandomHex(24));
+          const fallbackName = cleanName || email.split('@')[0].replace(/[._-]+/g, ' ');
+          const insertRes = await env.DB.prepare(
+            `INSERT INTO users (name, email, phone, phone_hash, password, role, auth_provider, wallet_balance, subscription_plan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              fallbackName,
+              email,
+              cleanPhone ? await encryptData(cleanPhone, encKey) : '',
+              cleanPhone ? await hashLookup(cleanPhone, encKey) : null,
+              randomPw,
+              'customer',
+              'email_otp',
+              1250.0,
+              'None'
+            )
+            .run();
+          user = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+            .bind(insertRes.meta?.last_row_id)
+            .first();
+        }
+
+        return json(await buildCustomerAuthPayload(env, user, auth.sessionId));
       }
 
       // --- Customer Sign Up ---
@@ -597,6 +827,7 @@ export default {
         const body = await readBody(request);
         const {
           customer_name,
+          customer_email,
           phone,
           provider_id,
           provider_name,
@@ -650,16 +881,24 @@ export default {
 
         const cleanPhone = (phone || '').trim() || 'N/A';
         const expectedDelivery = `Expected within 48 hours of ${schedule_date || 'pickup'}`;
+        let resolvedEmail = (customer_email || auth.userEmail || '').trim().toLowerCase();
+        if (!resolvedEmail && auth.userId) {
+          const uRow = await env.DB.prepare('SELECT email FROM users WHERE id = ?')
+            .bind(auth.userId)
+            .first();
+          resolvedEmail = uRow?.email || '';
+        }
 
         await env.DB.batch([
           env.DB.prepare(
-            `INSERT INTO orders (id, customer_id, session_id, customer_name, phone, phone_hash, provider_id, provider_name, items_json, items_count, service_summary, schedule_date, schedule_slot, address, notes, subtotal, discount_code, discount_amount, total_amount, payment_method, payment_status, status, expected_delivery)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO orders (id, customer_id, session_id, customer_name, customer_email, phone, phone_hash, provider_id, provider_name, items_json, items_count, service_summary, schedule_date, schedule_slot, address, notes, subtotal, discount_code, discount_amount, total_amount, payment_method, payment_status, status, expected_delivery)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).bind(
             orderId,
             auth.userId || null,
             auth.sessionId || null,
             customer_name.trim(),
+            resolvedEmail,
             await encryptData(cleanPhone, encKey),
             await hashLookup(cleanPhone, encKey),
             provider_id || 1,
@@ -686,6 +925,16 @@ export default {
             `Order placed via ${payment_method || 'UPI'}`
           )
         ]);
+
+        const notifPromise = dispatchCustomerNotification({
+          env,
+          orderId,
+          email: resolvedEmail,
+          phone: cleanPhone,
+          subject: `Laundry Loop Order #${orderId} Confirmed`,
+          message: `Hi ${customer_name.trim()}, your order #${orderId} with ${provider_name || 'Quick Wash Laundry'} (₹${totalAmount}) is confirmed for ${schedule_date || 'Tomorrow'} ${schedule_slot || ''}.`
+        });
+        if (ctx?.waitUntil) ctx.waitUntil(notifPromise);
 
         const rawOrder = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
         return json({ success: true, order: await parseOrder(rawOrder, encKey) }, 201);
@@ -801,8 +1050,17 @@ export default {
       }
 
       if (pathname === '/api/messages' && request.method === 'POST') {
-        const { order_id, customer_name, customer_phone, sender_role, text, target_session_id } =
-          await readBody(request);
+        const {
+          order_id,
+          customer_name,
+          customer_phone,
+          sender_role,
+          text,
+          target_session_id,
+          notify_channel,
+          recipient_email,
+          recipient_phone
+        } = await readBody(request);
         if (!text || !text.trim()) return json({ error: 'Message text required' }, 400);
 
         const role =
@@ -822,7 +1080,40 @@ export default {
         const msg = await env.DB.prepare('SELECT * FROM messages WHERE id = ?')
           .bind(insertRes.meta?.last_row_id)
           .first();
-        return json(msg, 201);
+
+        let notifications = [];
+        if (role === 'provider' && notify_channel && notify_channel !== 'chat') {
+          let email = (recipient_email || '').trim();
+          let phone = (recipient_phone || customer_phone || '').trim();
+          if (order_id) {
+            const ord = await env.DB.prepare('SELECT * FROM orders WHERE UPPER(id) = UPPER(?)')
+              .bind(order_id)
+              .first();
+            if (ord) {
+              if (!phone) phone = await safeDecrypt(ord.phone, encKey, '');
+              if (!email) {
+                email = ord.customer_email || '';
+                if (!email && ord.customer_id) {
+                  const uRow = await env.DB.prepare('SELECT email FROM users WHERE id = ?')
+                    .bind(ord.customer_id)
+                    .first();
+                  email = uRow?.email || '';
+                }
+              }
+            }
+          }
+          notifications = await dispatchCustomerNotification({
+            env,
+            orderId: order_id || '',
+            email,
+            phone,
+            subject: order_id ? `Message regarding Order #${order_id} — Laundry Loop` : 'Message from Laundry Loop',
+            message: text.trim(),
+            channel: notify_channel
+          });
+        }
+
+        return json({ ...msg, notifications }, 201);
       }
 
       // --- Hidden Encrypted Admin Portal API ---
@@ -993,6 +1284,27 @@ export default {
             status: nextStatus,
             payment_status: nextPayment
           });
+
+          if (status && status !== current.status) {
+            let targetEmail = current.customer_email || '';
+            if (!targetEmail && current.customer_id) {
+              const uRow = await env.DB.prepare('SELECT email FROM users WHERE id = ?')
+                .bind(current.customer_id)
+                .first();
+              targetEmail = uRow?.email || '';
+            }
+            const targetPhone = await safeDecrypt(current.phone, encKey, '');
+            const notifPromise = dispatchCustomerNotification({
+              env,
+              orderId,
+              email: targetEmail,
+              phone: targetPhone,
+              subject: `Order #${orderId} update: ${nextStatus}`,
+              message: `Hi ${current.customer_name}, your Laundry Loop order #${orderId} status is now: ${nextStatus}.${note ? ' Note: ' + note : ''}`
+            });
+            if (ctx?.waitUntil) ctx.waitUntil(notifPromise);
+          }
+
           return json({ success: true, status: nextStatus, payment_status: nextPayment });
         }
 
@@ -1026,6 +1338,12 @@ export default {
           return json({ success: true });
         }
 
+        if (subPath === '/notifications' && request.method === 'GET') {
+          const logs = (
+            await env.DB.prepare('SELECT * FROM notification_logs ORDER BY id DESC LIMIT 60').all()
+          ).results || [];
+          return json(logs);
+        }
         // Strict Admin-Only Operations
         if (auth.userRole !== 'admin') {
           return json({ message: 'Forbidden: Admin access required' }, 403);
@@ -1089,7 +1407,10 @@ export default {
           if (!name || !email || !password) {
             return json({ message: 'Name, email, and password are required' }, 400);
           }
-          const targetRole = ['admin', 'provider', 'customer'].includes(role) ? role : 'customer';
+          if (role && !['admin', 'provider'].includes(role)) {
+            return json({ message: 'Staff creation only supports Admin or Service Provider roles' }, 400);
+          }
+          const targetRole = role === 'admin' ? 'admin' : 'provider';
           const hashed = await hashPassword(password);
           const cleanPhone = (phone || '').trim();
           const res = await env.DB.prepare(

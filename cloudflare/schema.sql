@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
   phone_hash TEXT,
   password TEXT NOT NULL,
   role TEXT CHECK(role IN ('admin', 'provider', 'customer')) DEFAULT 'customer',
+  auth_provider TEXT DEFAULT 'password',
+  google_sub TEXT,
   wallet_balance REAL DEFAULT 1250.0,
   subscription_plan TEXT DEFAULT 'None',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -49,6 +51,7 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_id INTEGER,
   session_id TEXT,
   customer_name TEXT NOT NULL,
+  customer_email TEXT,
   phone TEXT NOT NULL,
   phone_hash TEXT,
   provider_id INTEGER,
@@ -115,4 +118,26 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   rate_key TEXT PRIMARY KEY,
   count INTEGER NOT NULL,
   window_start INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_otps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used INTEGER DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notification_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT,
+  channel TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  subject TEXT,
+  message TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error_detail TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

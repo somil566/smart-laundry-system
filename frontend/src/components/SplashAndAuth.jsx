@@ -1,9 +1,196 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLoop } from '../context/LoopContext';
 import LoopLogo from './LoopLogo';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Mail } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+function GoogleAuthButton({ onSuccessNavigate }) {
+  const { authProviders, googleCustomerLogin } = useLoop();
+  const btnRef = useRef(null);
+
+  useEffect(() => {
+    const clientId = authProviders?.googleClientId;
+    if (!clientId || !btnRef.current) return;
+
+    const initGoogle = () => {
+      if (!window.google?.accounts?.id || !btnRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async (response) => {
+          try {
+            await googleCustomerLogin(response.credential);
+            onSuccessNavigate();
+          } catch (err) {
+            toast.error(err.message);
+          }
+        }
+      });
+      btnRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(btnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 360,
+        text: 'continue_with',
+        shape: 'pill'
+      });
+    };
+
+    if (window.google?.accounts?.id) {
+      initGoogle();
+      return;
+    }
+
+    const existingScript = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existingScript) {
+      existingScript.addEventListener('load', initGoogle);
+      return () => existingScript.removeEventListener('load', initGoogle);
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGoogle;
+    document.head.appendChild(script);
+  }, [authProviders?.googleClientId, googleCustomerLogin, onSuccessNavigate]);
+
+  if (authProviders?.googleClientId) {
+    return <div ref={btnRef} className="w-full flex justify-center min-h-[42px]" />;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        toast('Add GOOGLE_CLIENT_ID in backend .env or Cloudflare vars to enable one-tap Google login.')
+      }
+      className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-2 transition-colors"
+    >
+      <svg className="w-4 h-4" viewBox="0 0 24 24">
+        <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z" />
+        <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1C3.3 21.3 7.3 24 12 24z" />
+        <path fill="#FBBC05" d="M5.3 14.2c-.2-.7-.4-1.5-.4-2.2s.1-1.5.4-2.2V6.7H1.3C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l4-3.1z" />
+        <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l4 3.1c.9-2.9 3.6-5 6.7-5z" />
+      </svg>
+      Continue with Google
+    </button>
+  );
+}
+
+function EmailOtpForm({ isSignup, onSuccessNavigate }) {
+  const { requestEmailOtp, verifyEmailOtp } = useLoop();
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState('email');
+  const [previewCode, setPreviewCode] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleRequest = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const res = await requestEmailOtp({ email, name });
+      setStep('code');
+      if (res.devOtpPreview) {
+        setPreviewCode(res.devOtpPreview);
+        toast.success(`Preview code: ${res.devOtpPreview}`);
+      } else {
+        setPreviewCode('');
+        toast.success(res.message || 'Verification code sent!');
+      }
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerify = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await verifyEmailOtp({ email, code, name, phone });
+      onSuccessNavigate();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (step === 'email') {
+    return (
+      <form onSubmit={handleRequest} className="space-y-3">
+        {isSignup && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              placeholder="Full Name (optional)"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#008080]"
+            />
+            <input
+              type="tel"
+              placeholder="Mobile Number"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#008080]"
+            />
+          </div>
+        )}
+        <input
+          required
+          type="email"
+          placeholder="Enter your email address"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#008080]"
+        />
+        <button type="submit" disabled={loading} className="loop-btn-primary w-full py-3.5 text-sm flex items-center justify-center gap-2">
+          <Mail className="w-4 h-4" />
+          {loading ? 'Sending Code...' : 'Send Email Login Code'}
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={handleVerify} className="space-y-3">
+      <div className="text-xs text-slate-600 bg-[#E8F3F2] px-3.5 py-2.5 rounded-xl flex items-center justify-between">
+        <span>Code sent to <b>{email}</b></span>
+        <button
+          type="button"
+          onClick={() => setStep('email')}
+          className="text-[#008080] font-semibold hover:underline"
+        >
+          Change
+        </button>
+      </div>
+      {previewCode && (
+        <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-xl">
+          Local preview code (no email key yet): <b className="font-mono">{previewCode}</b>
+        </div>
+      )}
+      <input
+        required
+        type="text"
+        inputMode="numeric"
+        maxLength={6}
+        placeholder="Enter 6-digit code"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        className="w-full border border-slate-300 rounded-xl px-4 py-3 text-sm tracking-widest text-center font-mono focus:outline-none focus:border-[#008080]"
+      />
+      <button type="submit" disabled={loading} className="loop-btn-primary w-full py-3.5 text-sm">
+        {loading ? 'Verifying...' : 'Verify & Continue'}
+      </button>
+    </form>
+  );
+}
 
 export function WelcomeSplash() {
   return (
@@ -61,6 +248,7 @@ export function WelcomeSplash() {
 export function CustomerSignup() {
   const { customerSignup } = useLoop();
   const navigate = useNavigate();
+  const [authTab, setAuthTab] = useState('otp');
   const [form, setForm] = useState({ name: '', phone: '', email: '', password: '' });
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -81,11 +269,39 @@ export function CustomerSignup() {
   return (
     <div className="min-h-screen loop-mint-aura flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl border border-[#008080]/20 p-8 shadow-lg fade-in">
-        <div className="mb-6">
+        <div className="mb-5">
           <h1 className="text-2xl font-bold text-slate-900">Create your Account</h1>
-          <p className="text-xs text-slate-500 mt-1">Get Started with Laundry loop</p>
+          <p className="text-xs text-slate-500 mt-1">Sign up instantly with Google or your Email</p>
         </div>
 
+        <GoogleAuthButton onSuccessNavigate={() => navigate('/')} />
+
+        <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex-1 h-px bg-slate-200" />
+          <span>or</span>
+          <div className="flex-1 h-px bg-slate-200" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 mb-4 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setAuthTab('otp')}
+            className={`py-2 rounded-lg transition-colors ${authTab === 'otp' ? 'bg-white text-[#008080] shadow-xs' : 'text-slate-500'}`}
+          >
+            Email Code
+          </button>
+          <button
+            type="button"
+            onClick={() => setAuthTab('password')}
+            className={`py-2 rounded-lg transition-colors ${authTab === 'password' ? 'bg-white text-[#008080] shadow-xs' : 'text-slate-500'}`}
+          >
+            Password
+          </button>
+        </div>
+
+        {authTab === 'otp' ? (
+          <EmailOtpForm isSignup onSuccessNavigate={() => navigate('/')} />
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
             required
@@ -133,6 +349,7 @@ export function CustomerSignup() {
             {loading ? 'Creating account...' : 'Sign up'}
           </button>
         </form>
+        )}
 
         <div className="mt-6 text-center text-xs text-slate-500">
           Already have an account?{' '}
@@ -153,6 +370,7 @@ export function CustomerSignup() {
 export function CustomerLogin() {
   const { customerLogin } = useLoop();
   const navigate = useNavigate();
+  const [authTab, setAuthTab] = useState('otp');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -175,11 +393,39 @@ export function CustomerLogin() {
   return (
     <div className="min-h-screen loop-mint-aura flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl border border-[#008080]/20 p-8 shadow-lg fade-in">
-        <div className="mb-6">
+        <div className="mb-5">
           <h1 className="text-2xl font-bold text-slate-900">Welcome Back</h1>
-          <p className="text-xs text-slate-500 mt-1">Get Started with Laundry loop</p>
+          <p className="text-xs text-slate-500 mt-1">Continue with Google, Email Code, or Password</p>
         </div>
 
+        <GoogleAuthButton onSuccessNavigate={() => navigate('/')} />
+
+        <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex-1 h-px bg-slate-200" />
+          <span>or</span>
+          <div className="flex-1 h-px bg-slate-200" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 mb-4 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setAuthTab('otp')}
+            className={`py-2 rounded-lg transition-colors ${authTab === 'otp' ? 'bg-white text-[#008080] shadow-xs' : 'text-slate-500'}`}
+          >
+            Email Code
+          </button>
+          <button
+            type="button"
+            onClick={() => setAuthTab('password')}
+            className={`py-2 rounded-lg transition-colors ${authTab === 'password' ? 'bg-white text-[#008080] shadow-xs' : 'text-slate-500'}`}
+          >
+            Password
+          </button>
+        </div>
+
+        {authTab === 'otp' ? (
+          <EmailOtpForm isSignup={false} onSuccessNavigate={() => navigate('/')} />
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
             required
@@ -230,6 +476,7 @@ export function CustomerLogin() {
             {loading ? 'Signing in...' : 'Login'}
           </button>
         </form>
+        )}
 
         <div className="mt-6 text-center text-xs text-slate-500">
           Don&apos;t have an account?{' '}

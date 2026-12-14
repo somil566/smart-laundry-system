@@ -114,7 +114,12 @@ export function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [notificationLogs, setNotificationLogs] = useState([]);
   const [replyText, setReplyText] = useState('');
+  const [notifyChannel, setNotifyChannel] = useState('both');
+  const [targetOrderId, setTargetOrderId] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
   const [editingProvider, setEditingProvider] = useState(null);
   const [savingProvider, setSavingProvider] = useState(false);
   const [newProvider, setNewProvider] = useState({ name: '', area: '', price_per_kg: 49 });
@@ -141,12 +146,17 @@ export function AdminDashboard() {
       if (mRes.ok) setMessages(await mRes.json());
 
       if (adminUser?.role === 'admin') {
-        const [uRes, aRes] = await Promise.all([
+        const [uRes, aRes, nRes] = await Promise.all([
           fetch(`${API_BASE_URL}/api${ADMIN_PATH}/users`, { headers }),
-          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/audit-logs`, { headers })
+          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/audit-logs`, { headers }),
+          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/notifications`, { headers })
         ]);
         if (uRes.ok) setUsers(await uRes.json());
         if (aRes.ok) setAuditLogs(await aRes.json());
+        if (nRes.ok) setNotificationLogs(await nRes.json());
+      } else {
+        const nRes = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/notifications`, { headers });
+        if (nRes.ok) setNotificationLogs(await nRes.json());
       }
     } catch {
       toast.error('Failed to sync admin data');
@@ -202,19 +212,37 @@ export function AdminDashboard() {
   const sendProviderReply = async (e) => {
     e.preventDefault();
     if (!replyText.trim()) return;
-    const lastOrder = orders[0];
-    await fetch(`${API_BASE_URL}/api/messages`, {
+    const selectedOrder =
+      orders.find((o) => o.id === targetOrderId) || orders[0];
+    const res = await fetch(`${API_BASE_URL}/api/messages`, {
       method: 'POST',
       headers: getAdminHeaders(),
       body: JSON.stringify({
-        order_id: lastOrder?.id || '',
-        target_session_id: lastOrder?.session_id || null,
-        customer_name: lastOrder?.customer_name || 'Customer',
+        order_id: selectedOrder?.id || targetOrderId || '',
+        target_session_id: selectedOrder?.session_id || null,
+        customer_name: selectedOrder?.customer_name || 'Customer',
+        customer_phone: recipientPhone || selectedOrder?.phone || '',
         sender_role: 'provider',
-        text: replyText
+        text: replyText,
+        notify_channel: notifyChannel,
+        recipient_email: recipientEmail || selectedOrder?.customer_email || '',
+        recipient_phone: recipientPhone || selectedOrder?.phone || ''
       })
     });
-    setReplyText('');
+    if (res.ok) {
+      const data = await res.json();
+      setReplyText('');
+      const sentOk = (data.notifications || []).filter((n) => n.ok).map((n) => n.channel.toUpperCase());
+      const unconfigured = (data.notifications || []).filter((n) => n.status === 'not_configured');
+      if (sentOk.length > 0) {
+        toast.success(`Message sent + notified via ${sentOk.join(' & ')}`);
+      } else if (unconfigured.length > 0) {
+        toast('Saved to chat (configure RESEND_API_KEY / FAST2SMS_API_KEY for live Email/SMS)');
+      } else {
+        toast.success('Message sent');
+      }
+      loadAll();
+    }
   };
 
   const handleAddProvider = async (e) => {
@@ -344,19 +372,22 @@ export function AdminDashboard() {
       body: JSON.stringify(newUser)
     });
     if (res.ok) {
-      toast.success('User created');
+      toast.success('Staff member added');
       setNewUser({ name: '', email: '', phone: '', password: '', role: 'provider' });
       loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to add staff member');
     }
   };
 
   const tabs = [
     { id: 'orders', label: 'Orders & Earnings', icon: Package },
     { id: 'providers', label: 'Providers & Pricing', icon: Store },
-    { id: 'chat', label: 'Client Messaging', icon: MessageSquare },
+    { id: 'chat', label: 'Messaging (Chat / SMS / Email)', icon: MessageSquare },
     ...(adminUser?.role === 'admin'
       ? [
-          { id: 'users', label: 'Users', icon: Users },
+          { id: 'users', label: 'Staff & Users', icon: Users },
           { id: 'audit', label: 'Audit Logs', icon: ClipboardList }
         ]
       : [])
@@ -756,44 +787,147 @@ export function AdminDashboard() {
           </div>
         )}
 
-        {/* CLIENT MESSAGING TAB */}
+        {/* CLIENT MESSAGING & REAL-TIME SMS/EMAIL TAB */}
         {tab === 'chat' && (
-          <div className="loop-card overflow-hidden flex flex-col h-[65vh] fade-in">
-            <div className="p-4 bg-[#E8F3F2] border-b border-[#008080]/15">
-              <h3 className="font-bold text-slate-900 text-sm">Client Messages</h3>
-              <p className="text-xs text-slate-600">Real-time chat synced with Customer Portal</p>
-            </div>
-            <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-[#F8F9FA]">
-              {messages.map((m) => {
-                const isProv = m.sender_role === 'provider';
-                return (
-                  <div key={m.id} className={`flex ${isProv ? 'justify-end' : 'justify-start'}`}>
-                    <div
-                      className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
-                        isProv ? 'bg-[#008080] text-white' : 'bg-white border border-slate-200 text-slate-800'
-                      }`}
-                    >
-                      <p>{m.text}</p>
-                      <span className={`block text-[10px] mt-1 ${isProv ? 'text-white/75' : 'text-slate-400'}`}>
-                        {m.customer_name} • Order #{m.order_id}
-                      </span>
+          <div className="space-y-6 fade-in">
+            <div className="loop-card overflow-hidden flex flex-col h-[62vh]">
+              <div className="p-4 bg-[#E8F3F2] border-b border-[#008080]/15 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Client Messaging (Chat + SMS + Email)</h3>
+                  <p className="text-xs text-slate-600">Send real-time messages in-app, by SMS, or by Email</p>
+                </div>
+                <select
+                  value={targetOrderId}
+                  onChange={(e) => {
+                    const ord = orders.find((o) => o.id === e.target.value);
+                    setTargetOrderId(e.target.value);
+                    if (ord) {
+                      setRecipientEmail(ord.customer_email || '');
+                      setRecipientPhone(ord.phone || '');
+                    }
+                  }}
+                  className="border border-slate-200 bg-white rounded-xl px-3 py-1.5 text-xs"
+                >
+                  <option value="">Latest Order ({orders[0]?.id || 'None'})</option>
+                  {orders.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      #{o.id} — {o.customer_name} ({o.phone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-[#F8F9FA]">
+                {messages.map((m) => {
+                  const isProv = m.sender_role === 'provider';
+                  return (
+                    <div key={m.id} className={`flex ${isProv ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
+                          isProv ? 'bg-[#008080] text-white' : 'bg-white border border-slate-200 text-slate-800'
+                        }`}
+                      >
+                        <p>{m.text}</p>
+                        <span className={`block text-[10px] mt-1 ${isProv ? 'text-white/75' : 'text-slate-400'}`}>
+                          {m.customer_name} • Order #{m.order_id || 'General'}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <form onSubmit={sendProviderReply} className="p-3 bg-white border-t border-slate-200 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    value={notifyChannel}
+                    onChange={(e) => setNotifyChannel(e.target.value)}
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700"
+                  >
+                    <option value="both">Chat + Email &amp; SMS</option>
+                    <option value="email">Chat + Email</option>
+                    <option value="sms">Chat + SMS</option>
+                    <option value="chat">In-App Chat Only</option>
+                  </select>
+                  <input
+                    type="email"
+                    value={recipientEmail}
+                    onChange={(e) => setRecipientEmail(e.target.value)}
+                    placeholder="Customer Email (optional override)"
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="tel"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    placeholder="Customer Phone +91..."
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Write message to send..."
+                    className="flex-1 border border-slate-200 rounded-xl px-4 py-2.5 text-sm"
+                  />
+                  <button type="submit" className="loop-btn-primary px-5 py-2.5 text-xs flex items-center gap-1.5">
+                    <Send className="w-4 h-4" /> Send
+                  </button>
+                </div>
+              </form>
             </div>
-            <form onSubmit={sendProviderReply} className="p-3 bg-white border-t border-slate-200 flex gap-2">
-              <input
-                type="text"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder="Reply to client..."
-                className="flex-1 border border-slate-200 rounded-xl px-4 py-2.5 text-sm"
-              />
-              <button type="submit" className="loop-btn-primary px-5 py-2.5 text-xs flex items-center gap-1.5">
-                <Send className="w-4 h-4" /> Send
-              </button>
-            </form>
+
+            {/* Delivery Logs */}
+            <div className="loop-card overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                <h4 className="text-xs font-bold text-slate-800">Recent Email &amp; SMS Delivery Log</h4>
+                <span className="text-[11px] text-slate-500">{notificationLogs.length} dispatches</span>
+              </div>
+              <div className="overflow-x-auto max-h-56">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="px-4 py-2.5">Channel</th>
+                      <th className="px-4 py-2.5">Recipient</th>
+                      <th className="px-4 py-2.5">Order</th>
+                      <th className="px-4 py-2.5">Message</th>
+                      <th className="px-4 py-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {notificationLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-4 text-center text-slate-400">
+                          No outbound Email/SMS alerts triggered yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      notificationLogs.map((n) => (
+                        <tr key={n.id}>
+                          <td className="px-4 py-2.5 font-semibold uppercase">{n.channel}</td>
+                          <td className="px-4 py-2.5">{n.recipient}</td>
+                          <td className="px-4 py-2.5 font-mono">{n.order_id || '—'}</td>
+                          <td className="px-4 py-2.5 max-w-xs truncate text-slate-600">{n.message}</td>
+                          <td className="px-4 py-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                n.status === 'sent'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : n.status === 'not_configured'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {n.status} ({n.provider})
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
 
@@ -829,12 +963,15 @@ export function AdminDashboard() {
             </div>
 
             <form onSubmit={handleAddUser} className="loop-card p-6 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Create Admin / Service Provider / Customer</h3>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Add Staff Member</h3>
+                <p className="text-xs text-slate-500">Create Service Provider or Admin staff accounts (customers sign in automatically with Google or Email)</p>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <input
                   required
                   type="text"
-                  placeholder="Full Name"
+                  placeholder="Staff Name"
                   value={newUser.name}
                   onChange={(e) => setNewUser({ ...newUser, name: e.target.value })}
                   className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
@@ -842,7 +979,7 @@ export function AdminDashboard() {
                 <input
                   required
                   type="email"
-                  placeholder="Email"
+                  placeholder="Staff Email"
                   value={newUser.email}
                   onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
                   className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
@@ -862,10 +999,9 @@ export function AdminDashboard() {
                 >
                   <option value="provider">Service Provider</option>
                   <option value="admin">Admin</option>
-                  <option value="customer">Customer</option>
                 </select>
                 <button type="submit" className="loop-btn-primary py-2 text-xs">
-                  Add User
+                  Add Staff
                 </button>
               </div>
             </form>

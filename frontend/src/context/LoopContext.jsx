@@ -81,6 +81,13 @@ export const LoopProvider = ({ children }) => {
   });
 
   const [socket, setSocket] = useState(null);
+  const [authProviders, setAuthProviders] = useState({
+    googleEnabled: Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID),
+    googleClientId: import.meta.env.VITE_GOOGLE_CLIENT_ID || '',
+    emailOtpEnabled: true,
+    emailDeliveryConfigured: false,
+    smsDeliveryConfigured: false
+  });
 
   // Initialize / validate AES-256-GCM browser session ID
   const ensureSession = useCallback(async () => {
@@ -109,7 +116,19 @@ export const LoopProvider = ({ children }) => {
 
   useEffect(() => {
     ensureSession();
-  }, [ensureSession]);
+    fetch(`${API_BASE_URL}/api/auth/providers`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (cfg) {
+          setAuthProviders((prev) => ({
+            ...cfg,
+            googleClientId: cfg.googleClientId || prev.googleClientId,
+            googleEnabled: Boolean(cfg.googleClientId || prev.googleClientId)
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [API_BASE_URL, ensureSession]);
 
   useEffect(() => {
     try {
@@ -190,14 +209,7 @@ export const LoopProvider = ({ children }) => {
     return () => s.disconnect();
   }, [API_BASE_URL, fetchCustomerOrders]);
 
-  const customerLogin = async (identifier, password) => {
-    const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Login failed');
+  const persistCustomerAuth = useCallback((data, welcomeMsg) => {
     localStorage.setItem('ll_customer_token', data.token);
     localStorage.setItem('ll_customer', JSON.stringify(data.user));
     if (data.sessionToken) {
@@ -209,8 +221,20 @@ export const LoopProvider = ({ children }) => {
       setAddresses(data.addresses);
     }
     setCustomer(data.user);
-    toast.success(`Welcome back, ${data.user.name}!`);
+    toast.success(welcomeMsg || `Welcome, ${data.user.name}!`);
+    fetchCustomerOrders();
     return data.user;
+  }, [fetchCustomerOrders]);
+
+  const customerLogin = async (identifier, password) => {
+    const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Login failed');
+    return persistCustomerAuth(data, `Welcome back, ${data.user.name}!`);
   };
 
   const customerSignup = async (payload) => {
@@ -221,15 +245,42 @@ export const LoopProvider = ({ children }) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Signup failed');
-    localStorage.setItem('ll_customer_token', data.token);
-    localStorage.setItem('ll_customer', JSON.stringify(data.user));
-    if (data.sessionToken) {
-      localStorage.setItem('ll_session_token', data.sessionToken);
-      setSessionToken(data.sessionToken);
-    }
-    setCustomer(data.user);
-    toast.success('Account created! Welcome to Laundry Loop.');
-    return data.user;
+    return persistCustomerAuth(data, 'Account created! Welcome to Laundry Loop.');
+  };
+
+  const googleCustomerLogin = async (credential) => {
+    const sid = localStorage.getItem('ll_session_token') || (await ensureSession());
+    const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
+      method: 'POST',
+      headers: getCustomerHeaders({ 'X-Session-Id': sid }),
+      body: JSON.stringify({ credential })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Google sign-in failed');
+    return persistCustomerAuth(data, `Signed in as ${data.user.name}`);
+  };
+
+  const requestEmailOtp = async ({ email, name }) => {
+    const res = await fetch(`${API_BASE_URL}/api/auth/email-otp/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to send verification code');
+    return data;
+  };
+
+  const verifyEmailOtp = async ({ email, code, name, phone }) => {
+    const sid = localStorage.getItem('ll_session_token') || (await ensureSession());
+    const res = await fetch(`${API_BASE_URL}/api/auth/email-otp/verify`, {
+      method: 'POST',
+      headers: getCustomerHeaders({ 'X-Session-Id': sid }),
+      body: JSON.stringify({ email, code, name, phone })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Verification failed');
+    return persistCustomerAuth(data, `Welcome, ${data.user.name}!`);
   };
 
   const customerLogout = () => {
@@ -246,6 +297,7 @@ export const LoopProvider = ({ children }) => {
       headers: getCustomerHeaders({ 'X-Session-Id': sid }),
       body: JSON.stringify({
         customer_name: customer?.name || 'Guest Customer',
+        customer_email: customer?.email || '',
         phone: customer?.phone || '',
         provider_id: bookingDraft.provider_id,
         provider_name: bookingDraft.provider_name,
@@ -370,6 +422,10 @@ export const LoopProvider = ({ children }) => {
         fetchCustomerOrders,
         customerLogin,
         customerSignup,
+        googleCustomerLogin,
+        requestEmailOtp,
+        verifyEmailOtp,
+        authProviders,
         customerLogout,
         createOrder,
         subscribePlan,

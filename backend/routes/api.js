@@ -13,10 +13,14 @@ const {
 } = require('../middleware/auth');
 const { authRateLimiter, trackingRateLimiter } = require('../middleware/rateLimit');
 
-// Session ID Issuance (Encrypted browser session isolation)
+// Session ID Issuance & Public Auth Providers
 router.post('/auth/session', optionalAuth, authController.issueSession);
+router.get('/auth/providers', authController.getAuthProvidersConfig);
 
-// Customer Auth (Rate Limited)
+// Customer Auth (Google, Email OTP, Password — Rate Limited)
+router.post('/auth/google', authRateLimiter, optionalAuth, authController.googleCustomerAuth);
+router.post('/auth/email-otp/request', authRateLimiter, authController.requestEmailOtp);
+router.post('/auth/email-otp/verify', authRateLimiter, optionalAuth, authController.verifyEmailOtp);
 router.post('/auth/signup', authRateLimiter, authController.customerSignup);
 router.post('/auth/login', authRateLimiter, authController.customerLogin);
 router.get('/auth/profile', verifyToken, authController.getCustomerProfile);
@@ -55,5 +59,6 @@ router.get(`${adminPrefix}/users`, requireAdminGate, verifyToken, isAdmin, authC
 router.post(`${adminPrefix}/users`, requireAdminGate, verifyToken, isAdmin, authController.createUserByAdmin);
 router.delete(`${adminPrefix}/users/:id`, requireAdminGate, verifyToken, isAdmin, authController.deleteUser);
 router.get(`${adminPrefix}/audit-logs`, requireAdminGate, verifyToken, isAdmin, authController.getAuditLogs);
+router.get(`${adminPrefix}/notifications`, requireAdminGate, verifyToken, isProviderOrAdmin, authController.getNotificationLogs);
 
 module.exports = router;

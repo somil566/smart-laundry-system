@@ -5,6 +5,7 @@ const {
     hashLookup,
     generateSecureOrderId
 } = require('../utils/crypto');
+const { dispatchCustomerNotification } = require('../utils/notifications');
 const { logAdminAudit } = require('../utils/audit');
 
 const TRACKING_STAGES = [
@@ -38,6 +39,7 @@ const parseOrder = (row) => {
 const createPublicOrder = async (req, res) => {
     const {
         customer_name,
+        customer_email,
         phone,
         provider_id,
         provider_name,
@@ -91,15 +93,21 @@ const createPublicOrder = async (req, res) => {
 
         const cleanPhone = (phone || '').trim() || 'N/A';
         const expectedDelivery = `Expected within 48 hours of ${schedule_date || 'pickup'}`;
+        let resolvedEmail = (customer_email || req.userEmail || '').trim().toLowerCase();
+        if (!resolvedEmail && req.userId) {
+            const [uRows] = await db.execute('SELECT email FROM users WHERE id = ?', [req.userId]);
+            resolvedEmail = uRows[0]?.email || '';
+        }
 
         await db.execute(
-            `INSERT INTO orders (id, customer_id, session_id, customer_name, phone, phone_hash, provider_id, provider_name, items_json, items_count, service_summary, schedule_date, schedule_slot, address, notes, subtotal, discount_code, discount_amount, total_amount, payment_method, payment_status, status, expected_delivery)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO orders (id, customer_id, session_id, customer_name, customer_email, phone, phone_hash, provider_id, provider_name, items_json, items_count, service_summary, schedule_date, schedule_slot, address, notes, subtotal, discount_code, discount_amount, total_amount, payment_method, payment_status, status, expected_delivery)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 orderId,
                 req.userId || null,
                 req.sessionId || null,
                 customer_name.trim(),
+                resolvedEmail,
                 encryptData(cleanPhone),
                 hashLookup(cleanPhone),
                 provider_id || 1,
@@ -129,6 +137,15 @@ const createPublicOrder = async (req, res) => {
 
         const [rows] = await db.execute('SELECT * FROM orders WHERE id = ?', [orderId]);
         const newOrder = parseOrder(rows[0]);
+
+        dispatchCustomerNotification({
+            db,
+            orderId,
+            email: resolvedEmail,
+            phone: cleanPhone,
+            subject: `Laundry Loop Order #${orderId} Confirmed`,
+            message: `Hi ${customer_name.trim()}, your order #${orderId} with ${provider_name || 'Quick Wash Laundry'} (₹${totalAmount}) is confirmed for ${schedule_date || 'Tomorrow'} ${schedule_slot || ''}.`
+        }).catch(() => {});
 
         const io = req.app.get('io');
         if (io) {
@@ -278,6 +295,23 @@ const updateOrderStatus = async (req, res) => {
         const io = req.app.get('io');
         if (io) {
             io.emit('status_update', { order_id: orderId, status: nextStatus, payment_status: nextPayment });
+        }
+
+        if (status && status !== current.status) {
+            let targetEmail = current.customer_email || '';
+            if (!targetEmail && current.customer_id) {
+                const [uRows] = await db.execute('SELECT email FROM users WHERE id = ?', [current.customer_id]);
+                targetEmail = uRows[0]?.email || '';
+            }
+            const targetPhone = safeDecrypt(current.phone, '');
+            dispatchCustomerNotification({
+                db,
+                orderId,
+                email: targetEmail,
+                phone: targetPhone,
+                subject: `Order #${orderId} update: ${nextStatus}`,
+                message: `Hi ${current.customer_name}, your Laundry Loop order #${orderId} status is now: ${nextStatus}.${note ? ' Note: ' + note : ''}`
+            }).catch(() => {});
         }
 
         res.json({ success: true, status: nextStatus, payment_status: nextPayment });

@@ -128,6 +128,8 @@ const ensureSchema = async () => {
             phone_hash TEXT,
             password TEXT NOT NULL,
             role TEXT CHECK(role IN ('admin', 'provider', 'customer')) DEFAULT 'customer',
+            auth_provider TEXT DEFAULT 'password',
+            google_sub TEXT,
             wallet_balance REAL DEFAULT 1250.0,
             subscription_plan TEXT DEFAULT 'None',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -135,8 +137,15 @@ const ensureSchema = async () => {
     `);
 
     const [userCols] = await dbPromise.execute('PRAGMA table_info(users)');
-    if (!userCols.map(c => c.name).includes('phone_hash')) {
+    const userColNames = userCols.map(c => c.name);
+    if (!userColNames.includes('phone_hash')) {
         await dbPromise.execute('ALTER TABLE users ADD COLUMN phone_hash TEXT');
+    }
+    if (!userColNames.includes('auth_provider')) {
+        await dbPromise.execute("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'password'");
+    }
+    if (!userColNames.includes('google_sub')) {
+        await dbPromise.execute('ALTER TABLE users ADD COLUMN google_sub TEXT');
     }
 
     await dbPromise.execute(`
@@ -217,6 +226,9 @@ const ensureSchema = async () => {
     if (!orderColNames.includes('phone_hash')) {
         await dbPromise.execute('ALTER TABLE orders ADD COLUMN phone_hash TEXT');
     }
+    if (!orderColNames.includes('customer_email')) {
+        await dbPromise.execute('ALTER TABLE orders ADD COLUMN customer_email TEXT');
+    }
 
     await dbPromise.execute(`
         CREATE TABLE IF NOT EXISTS order_updates (
@@ -266,6 +278,32 @@ const ensureSchema = async () => {
             admin_id INTEGER,
             action TEXT NOT NULL,
             encrypted_payload TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    await dbPromise.execute(`
+        CREATE TABLE IF NOT EXISTS email_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    await dbPromise.execute(`
+        CREATE TABLE IF NOT EXISTS notification_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id TEXT,
+            channel TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            subject TEXT,
+            message TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            status TEXT NOT NULL,
+            error_detail TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
