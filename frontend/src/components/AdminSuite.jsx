@@ -910,7 +910,7 @@ export function AdminDashboard() {
                           <td className="px-4 py-2.5 max-w-xs truncate text-slate-600">{n.message}</td>
                           <td className="px-4 py-2.5">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                 n.status === 'sent'
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : n.status === 'not_configured'
@@ -920,6 +920,11 @@ export function AdminDashboard() {
                             >
                               {n.status} ({n.provider})
                             </span>
+                            {n.error_detail && (
+                              <p className="text-[11px] text-rose-600 mt-1 max-w-xs break-words">
+                                {n.error_detail}
+                              </p>
+                            )}
                           </td>
                         </tr>
                       ))
