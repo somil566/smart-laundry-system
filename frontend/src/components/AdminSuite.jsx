@@ -169,7 +169,9 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (!socket) {
-      const interval = setInterval(() => loadAll(), 8000);
+      const interval = setInterval(() => {
+        if (document.visibilityState === 'visible') loadAll();
+      }, 25000);
       return () => clearInterval(interval);
     }
     const refresh = () => loadAll();

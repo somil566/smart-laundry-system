@@ -22,7 +22,9 @@ export default function CustomerChat() {
   useEffect(() => {
     fetchMessages();
     if (!socket) {
-      const interval = setInterval(() => fetchMessages(), 5000);
+      const interval = setInterval(() => {
+        if (document.visibilityState === 'visible') fetchMessages();
+      }, 10000);
       return () => clearInterval(interval);
     }
     const onMsg = (msg) => {

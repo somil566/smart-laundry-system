@@ -199,7 +199,9 @@ export const LoopProvider = ({ children }) => {
   useEffect(() => {
     const socketEnabled = import.meta.env.VITE_ENABLE_SOCKET !== 'false';
     if (!socketEnabled) {
-      const interval = setInterval(() => fetchCustomerOrders(), 10000);
+      const interval = setInterval(() => {
+        if (document.visibilityState === 'visible') fetchCustomerOrders();
+      }, 25000);
       return () => clearInterval(interval);
     }
     const s = io(API_BASE_URL || window.location.origin);
@@ -233,7 +235,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify({ identifier, password })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Login failed');
+    if (!res.ok) throw new Error(data.message || data.error || 'Login failed');
     return persistCustomerAuth(data, `Welcome back, ${data.user.name}!`);
   };
 
@@ -244,7 +246,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Signup failed');
+    if (!res.ok) throw new Error(data.message || data.error || 'Signup failed');
     return persistCustomerAuth(data, 'Account created! Welcome to Laundry Loop.');
   };
 
@@ -256,7 +258,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify({ credential })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Google sign-in failed');
+    if (!res.ok) throw new Error(data.message || data.error || 'Google sign-in failed');
     return persistCustomerAuth(data, `Signed in as ${data.user.name}`);
   };
 
@@ -267,7 +269,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify({ email, name })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Failed to send verification code');
+    if (!res.ok) throw new Error(data.message || data.error || 'Failed to send verification code');
     return data;
   };
 
@@ -279,7 +281,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify({ email, code, name, phone })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Verification failed');
+    if (!res.ok) throw new Error(data.message || data.error || 'Verification failed');
     return persistCustomerAuth(data, `Welcome, ${data.user.name}!`);
   };
 
@@ -373,7 +375,7 @@ export const LoopProvider = ({ children }) => {
       body: JSON.stringify({ name, phone, address, label })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Could not update personal details');
+    if (!res.ok) throw new Error(data.message || data.error || 'Could not update personal details');
     setCustomer(data.user);
     localStorage.setItem('ll_customer', JSON.stringify(data.user));
     if (data.addresses) {

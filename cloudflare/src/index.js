@@ -351,14 +351,20 @@ export default {
     try {
       await ensureInitialized(env);
 
-      // Global rate limit: 300 req / 15 min
-      const globalRl = await checkRateLimit(env, `global:${ip}`, 300, 15 * 60 * 1000, ctx);
-      if (!globalRl.allowed) {
-        return json({ error: 'Too many requests. Please slow down and try again shortly.' }, 429);
-      }
-
       if (pathname === '/api/health' && request.method === 'GET') {
         return json({ status: 'ok', app: 'Laundry Loop', encryption: 'AES-256-GCM', runtime: 'Cloudflare Workers + D1' });
+      }
+
+      // Global rate limit: 1800 req / 15 min (120 req/min, allowing normal UI polling)
+      const globalRl = await checkRateLimit(env, `global:${ip}`, 1800, 15 * 60 * 1000, ctx);
+      if (!globalRl.allowed) {
+        return json(
+          {
+            error: 'Too many requests. Please slow down and try again shortly.',
+            message: 'Too many requests. Please slow down and try again shortly.'
+          },
+          429
+        );
       }
 
       const auth = await resolveAuthContext(request, env);

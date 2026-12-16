@@ -54,7 +54,9 @@ export function LiveTracking() {
   useEffect(() => {
     fetchOrder();
     if (!socket) {
-      const interval = setInterval(() => fetchOrder(verifyPhone), 8000);
+      const interval = setInterval(() => {
+        if (document.visibilityState === 'visible') fetchOrder(verifyPhone);
+      }, 15000);
       return () => clearInterval(interval);
     }
     const onUpdate = (ev) => {
