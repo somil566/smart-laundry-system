@@ -24,6 +24,7 @@ router.post('/auth/email-otp/verify', authRateLimiter, optionalAuth, authControl
 router.post('/auth/signup', authRateLimiter, authController.customerSignup);
 router.post('/auth/login', authRateLimiter, authController.customerLogin);
 router.get('/auth/profile', verifyToken, authController.getCustomerProfile);
+router.put('/auth/profile', verifyToken, authController.updateCustomerProfile);
 router.post('/auth/addresses', verifyToken, authController.addAddress);
 router.post('/auth/subscribe', verifyToken, authController.subscribePlan);
 

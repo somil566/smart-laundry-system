@@ -296,9 +296,9 @@ export const LoopProvider = ({ children }) => {
       method: 'POST',
       headers: getCustomerHeaders({ 'X-Session-Id': sid }),
       body: JSON.stringify({
-        customer_name: customer?.name || 'Guest Customer',
-        customer_email: customer?.email || '',
-        phone: customer?.phone || '',
+        customer_name: bookingDraft.customer_name || customer?.name || 'Guest Customer',
+        customer_email: bookingDraft.customer_email || customer?.email || '',
+        phone: bookingDraft.phone || customer?.phone || '',
         provider_id: bookingDraft.provider_id,
         provider_name: bookingDraft.provider_name,
         items: bookingDraft.items,
@@ -362,6 +362,34 @@ export const LoopProvider = ({ children }) => {
     setAddresses(next);
     localStorage.setItem('ll_addresses', JSON.stringify(next));
     return next;
+  };
+
+  const updateCustomerProfile = async ({ name, phone, address, label }) => {
+    const token = localStorage.getItem('ll_customer_token');
+    if (!token) throw new Error('Please sign in to save personal details');
+    const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+      method: 'PUT',
+      headers: getCustomerHeaders(),
+      body: JSON.stringify({ name, phone, address, label })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Could not update personal details');
+    setCustomer(data.user);
+    localStorage.setItem('ll_customer', JSON.stringify(data.user));
+    if (data.addresses) {
+      setAddresses(data.addresses);
+      localStorage.setItem('ll_addresses', JSON.stringify(data.addresses));
+      if (data.addresses[0]?.full_address) {
+        setBookingDraft((prev) => ({
+          ...prev,
+          address: data.addresses[0].full_address,
+          customer_name: data.user.name,
+          phone: data.user.phone
+        }));
+      }
+    }
+    toast.success('Personal details saved');
+    return data;
   };
 
   // Hidden Encrypted Admin Login
@@ -430,6 +458,7 @@ export const LoopProvider = ({ children }) => {
         createOrder,
         subscribePlan,
         addAddress,
+        updateCustomerProfile,
         adminUser,
         adminLogin,
         adminLogout

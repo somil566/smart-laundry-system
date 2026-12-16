@@ -727,6 +727,57 @@ export default {
         });
       }
 
+      if (pathname === '/api/auth/profile' && request.method === 'PUT') {
+        const denied = requireCustomerOrUser(auth);
+        if (denied) return denied;
+
+        const current = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
+          .bind(auth.userId)
+          .first();
+        if (!current) return json({ message: 'User not found' }, 404);
+
+        const { name, phone, address, label } = await readBody(request);
+        const nextName = (name || '').trim() || current.name;
+        const cleanPhone =
+          phone !== undefined ? String(phone).trim() : await safeDecrypt(current.phone, encKey, '');
+        const encPhone = cleanPhone ? await encryptData(cleanPhone, encKey) : '';
+        const phoneHash = cleanPhone ? await hashLookup(cleanPhone, encKey) : null;
+
+        await env.DB.prepare('UPDATE users SET name = ?, phone = ?, phone_hash = ? WHERE id = ?')
+          .bind(nextName, encPhone, phoneHash, auth.userId)
+          .run();
+
+        if (address && String(address).trim()) {
+          await env.DB.batch([
+            env.DB.prepare('UPDATE addresses SET is_default = 0 WHERE user_id = ?').bind(auth.userId),
+            env.DB.prepare(
+              'INSERT INTO addresses (user_id, label, full_address, is_default) VALUES (?, ?, ?, ?)'
+            ).bind(auth.userId, (label || 'Home').trim(), await encryptData(String(address).trim(), encKey), 1)
+          ]);
+        }
+
+        const user = await env.DB.prepare(
+          'SELECT id, name, email, phone, role, wallet_balance, subscription_plan, created_at FROM users WHERE id = ?'
+        )
+          .bind(auth.userId)
+          .first();
+        const rawAddresses = (
+          await env.DB.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, id DESC')
+            .bind(auth.userId)
+            .all()
+        ).results;
+
+        return json({
+          user: { ...user, phone: await safeDecrypt(user.phone, encKey, '') },
+          addresses: await Promise.all(
+            (rawAddresses || []).map(async (a) => ({
+              ...a,
+              full_address: await safeDecrypt(a.full_address, encKey, '')
+            }))
+          )
+        });
+      }
+
       if (pathname === '/api/auth/addresses' && request.method === 'POST') {
         const denied = requireCustomerOrUser(auth);
         if (denied) return denied;

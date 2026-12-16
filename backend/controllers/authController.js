@@ -387,6 +387,48 @@ const getCustomerProfile = async (req, res) => {
     }
 };
 
+const updateCustomerProfile = async (req, res) => {
+    const { name, phone, address, label } = req.body;
+    try {
+        const [existing] = await db.execute('SELECT * FROM users WHERE id = ?', [req.userId]);
+        if (existing.length === 0) return res.status(404).json({ message: 'User not found' });
+        const current = existing[0];
+
+        const nextName = (name || '').trim() || current.name;
+        const cleanPhone = phone !== undefined ? String(phone).trim() : safeDecrypt(current.phone, '');
+        const encPhone = cleanPhone ? encryptData(cleanPhone) : '';
+        const phoneHash = cleanPhone ? hashLookup(cleanPhone) : null;
+
+        await db.execute(
+            'UPDATE users SET name = ?, phone = ?, phone_hash = ? WHERE id = ?',
+            [nextName, encPhone, phoneHash, req.userId]
+        );
+
+        if (address && String(address).trim()) {
+            await db.execute('UPDATE addresses SET is_default = 0 WHERE user_id = ?', [req.userId]);
+            await db.execute(
+                'INSERT INTO addresses (user_id, label, full_address, is_default) VALUES (?, ?, ?, ?)',
+                [req.userId, (label || 'Home').trim(), encryptData(String(address).trim()), 1]
+            );
+        }
+
+        const [users] = await db.execute(
+            'SELECT id, name, email, phone, role, wallet_balance, subscription_plan, created_at FROM users WHERE id = ?',
+            [req.userId]
+        );
+        const [rawAddresses] = await db.execute(
+            'SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, id DESC',
+            [req.userId]
+        );
+        res.json({
+            user: { ...users[0], phone: safeDecrypt(users[0].phone, '') },
+            addresses: rawAddresses.map((a) => ({ ...a, full_address: safeDecrypt(a.full_address, '') }))
+        });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 const addAddress = async (req, res) => {
     const { label, full_address } = req.body;
     try {
@@ -580,6 +622,7 @@ module.exports = {
     customerSignup,
     customerLogin,
     getCustomerProfile,
+    updateCustomerProfile,
     addAddress,
     subscribePlan,
     adminLogin,

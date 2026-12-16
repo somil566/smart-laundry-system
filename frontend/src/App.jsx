@@ -14,7 +14,7 @@ import {
 } from './components/BookingFlow';
 import { LiveTracking, OrderHistory } from './components/TrackingAndHistory';
 import CustomerChat from './components/CustomerChat';
-import { UserProfile, Subscriptions } from './components/ProfileAndPlans';
+import { UserProfile, Subscriptions, CompleteProfile } from './components/ProfileAndPlans';
 import { AdminLogin, AdminDashboard } from './components/AdminSuite';
 
 function AdminGuard({ children }) {
@@ -60,6 +60,7 @@ export default function App() {
           <Route path="/track/:id" element={<LiveTracking />} />
           <Route path="/chat" element={<CustomerChat />} />
           <Route path="/profile" element={<UserProfile />} />
+          <Route path="/complete-profile" element={<CompleteProfile />} />
           <Route path="/subscriptions" element={<Subscriptions />} />
 
           {/* Hidden Encrypted Admin Portal (only accessible via secret ADMIN_PATH) */}

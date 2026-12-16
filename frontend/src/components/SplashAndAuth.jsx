@@ -19,8 +19,8 @@ function GoogleAuthButton({ onSuccessNavigate }) {
         client_id: clientId,
         callback: async (response) => {
           try {
-            await googleCustomerLogin(response.credential);
-            onSuccessNavigate();
+            const user = await googleCustomerLogin(response.credential);
+            onSuccessNavigate(user);
           } catch (err) {
             toast.error(err.message);
           }
@@ -112,8 +112,8 @@ function EmailOtpForm({ isSignup, onSuccessNavigate }) {
     e.preventDefault();
     setLoading(true);
     try {
-      await verifyEmailOtp({ email, code, name, phone });
-      onSuccessNavigate();
+      const user = await verifyEmailOtp({ email, code, name, phone });
+      onSuccessNavigate(user);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -266,6 +266,14 @@ export function CustomerSignup() {
     }
   };
 
+  const goAfterAutoAuth = (user) => {
+    if (!user?.phone || !String(user.phone).trim()) {
+      navigate('/complete-profile');
+    } else {
+      navigate('/');
+    }
+  };
+
   return (
     <div className="min-h-screen loop-mint-aura flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl border border-[#008080]/20 p-8 shadow-lg fade-in">
@@ -274,7 +282,7 @@ export function CustomerSignup() {
           <p className="text-xs text-slate-500 mt-1">Sign up instantly with Google or your Email</p>
         </div>
 
-        <GoogleAuthButton onSuccessNavigate={() => navigate('/')} />
+        <GoogleAuthButton onSuccessNavigate={goAfterAutoAuth} />
 
         <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
           <div className="flex-1 h-px bg-slate-200" />
@@ -300,7 +308,7 @@ export function CustomerSignup() {
         </div>
 
         {authTab === 'otp' ? (
-          <EmailOtpForm isSignup onSuccessNavigate={() => navigate('/')} />
+          <EmailOtpForm isSignup onSuccessNavigate={goAfterAutoAuth} />
         ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <input
@@ -390,6 +398,14 @@ export function CustomerLogin() {
     }
   };
 
+  const goAfterAutoAuth = (user) => {
+    if (!user?.phone || !String(user.phone).trim()) {
+      navigate('/complete-profile');
+    } else {
+      navigate('/');
+    }
+  };
+
   return (
     <div className="min-h-screen loop-mint-aura flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-3xl border border-[#008080]/20 p-8 shadow-lg fade-in">
@@ -398,7 +414,7 @@ export function CustomerLogin() {
           <p className="text-xs text-slate-500 mt-1">Continue with Google, Email Code, or Password</p>
         </div>
 
-        <GoogleAuthButton onSuccessNavigate={() => navigate('/')} />
+        <GoogleAuthButton onSuccessNavigate={goAfterAutoAuth} />
 
         <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
           <div className="flex-1 h-px bg-slate-200" />
@@ -424,7 +440,7 @@ export function CustomerLogin() {
         </div>
 
         {authTab === 'otp' ? (
-          <EmailOtpForm isSignup={false} onSuccessNavigate={() => navigate('/')} />
+          <EmailOtpForm isSignup={false} onSuccessNavigate={goAfterAutoAuth} />
         ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <input

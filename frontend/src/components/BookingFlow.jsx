@@ -375,9 +375,42 @@ export function BookServiceSchedule() {
 }
 
 export function OrderSummaryStep() {
-  const { bookingDraft, setBookingDraft } = useLoop();
+  const { bookingDraft, setBookingDraft, customer } = useLoop();
   const [promo, setPromo] = useState(bookingDraft.discount_code || '');
+  const [contactName, setContactName] = useState(bookingDraft.customer_name || customer?.name || '');
+  const [contactPhone, setContactPhone] = useState(bookingDraft.phone || customer?.phone || '');
+  const [contactEmail, setContactEmail] = useState(bookingDraft.customer_email || customer?.email || '');
+  const [contactAddress, setContactAddress] = useState(bookingDraft.address || '');
+  const [editingDetails, setEditingDetails] = useState(
+    !((bookingDraft.phone || customer?.phone || '').trim()) || !((bookingDraft.address || '').trim())
+  );
   const navigate = useNavigate();
+
+  const handleProceed = () => {
+    if (!contactName.trim()) {
+      setEditingDetails(true);
+      toast.error('Please enter your name');
+      return;
+    }
+    if (!contactPhone.trim() || contactPhone.replace(/\D/g, '').length < 10) {
+      setEditingDetails(true);
+      toast.error('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    if (!contactAddress.trim()) {
+      setEditingDetails(true);
+      toast.error('Please enter your pickup address');
+      return;
+    }
+    setBookingDraft((prev) => ({
+      ...prev,
+      customer_name: contactName.trim(),
+      phone: contactPhone.trim(),
+      customer_email: contactEmail.trim(),
+      address: contactAddress.trim()
+    }));
+    navigate('/book/payment');
+  };
 
   const subtotal = bookingDraft.items.reduce((sum, i) => sum + i.qty * i.price, 0);
   const code = (bookingDraft.discount_code || '').toUpperCase();
@@ -467,21 +500,73 @@ export function OrderSummaryStep() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="border border-[#008080]/25 rounded-2xl p-3.5 bg-[#F8F9FA] text-xs">
-              <p className="font-bold text-slate-900 mb-1">Address</p>
-              <p className="text-slate-600">{bookingDraft.address}</p>
+          <div className="border border-[#008080]/25 rounded-2xl p-4 bg-[#F8F9FA] text-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="font-bold text-slate-900">Personal &amp; Pickup Details</p>
+              <button
+                type="button"
+                onClick={() => setEditingDetails(!editingDetails)}
+                className="text-xs font-semibold text-[#008080] hover:underline"
+              >
+                {editingDetails ? 'Done' : 'Edit'}
+              </button>
             </div>
-            <div className="border border-[#008080]/25 rounded-2xl p-3.5 bg-[#F8F9FA] text-xs">
-              <p className="font-bold text-slate-900 mb-1">Schedule</p>
-              <p className="text-slate-600">{bookingDraft.schedule_date}</p>
-              <p className="text-[#008080] font-semibold mt-0.5">{bookingDraft.schedule_slot}</p>
-            </div>
+            {editingDetails ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    required
+                    type="text"
+                    placeholder="Full Name"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                  <input
+                    required
+                    type="tel"
+                    placeholder="Mobile Number (+91)"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    className="border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <input
+                  type="email"
+                  placeholder="Email (for order status updates)"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  className="w-full border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#008080]"
+                />
+                <textarea
+                  required
+                  rows={2}
+                  placeholder="Full Pickup & Delivery Address"
+                  value={contactAddress}
+                  onChange={(e) => setContactAddress(e.target.value)}
+                  className="w-full border border-slate-200 bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#008080]"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <p className="font-semibold text-slate-800">{contactName || 'Customer'}</p>
+                  <p className="text-slate-600 mt-0.5">{contactPhone}</p>
+                  {contactEmail && <p className="text-slate-500">{contactEmail}</p>}
+                  <p className="text-slate-500 mt-1">{contactAddress}</p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900 mb-0.5">Schedule</p>
+                  <p className="text-slate-600">{bookingDraft.schedule_date}</p>
+                  <p className="text-[#008080] font-semibold mt-0.5">{bookingDraft.schedule_slot}</p>
+                </div>
+              </div>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => navigate('/book/payment')}
+            onClick={handleProceed}
             className="loop-btn-primary w-full py-3.5 text-sm"
           >
             Proceed to Book
