@@ -217,6 +217,30 @@ const SCHEMA_STATEMENTS = [
     status TEXT NOT NULL,
     error_detail TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS inventory_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT DEFAULT 'Detergent & Wash',
+    quantity REAL DEFAULT 0,
+    unit TEXT DEFAULT 'Liters',
+    min_stock REAL DEFAULT 10,
+    cost_per_unit REAL DEFAULT 0,
+    supplier TEXT DEFAULT '',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS machines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    machine_code TEXT NOT NULL,
+    type TEXT DEFAULT 'Washer',
+    capacity_kg REAL DEFAULT 15,
+    status TEXT CHECK(status IN ('Running', 'Available', 'Maintenance', 'Offline')) DEFAULT 'Available',
+    assigned_order_id TEXT DEFAULT '',
+    cycles_completed INTEGER DEFAULT 0,
+    last_serviced TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )`
 ];
 
@@ -231,10 +255,14 @@ export async function ensureInitialized(env) {
   // Fast-path check for initialized database
   let needsSchema = false;
   let existingProvider = null;
+  let existingInv = null;
+  let existingMachine = null;
   try {
     existingProvider = await db.prepare('SELECT id FROM providers LIMIT 1').first();
     await db.prepare('SELECT id FROM notification_logs LIMIT 1').first();
     await db.prepare('SELECT id FROM email_otps LIMIT 1').first();
+    existingInv = await db.prepare('SELECT id FROM inventory_items LIMIT 1').first();
+    existingMachine = await db.prepare('SELECT id FROM machines LIMIT 1').first();
   } catch {
     needsSchema = true;
   }
@@ -254,6 +282,46 @@ export async function ensureInitialized(env) {
       await db.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();
     }
     existingProvider = await db.prepare('SELECT id FROM providers LIMIT 1').first();
+    existingInv = await db.prepare('SELECT id FROM inventory_items LIMIT 1').first();
+    existingMachine = await db.prepare('SELECT id FROM machines LIMIT 1').first();
+  }
+
+  if (!existingInv) {
+    const seedInventory = [
+      ['Liquid Detergent (Pro)', 'Detergent & Wash', 42, 'Liters', 15, 180, 'Surf Pro Supply'],
+      ['Fabric Softener & Freshner', 'Conditioner', 28, 'Liters', 10, 210, 'Comfort Commercial'],
+      ['Eco Dry Clean Solvent', 'Dry Cleaning', 18, 'Liters', 8, 420, 'EcoClean Chem'],
+      ['Stain Remover Spray', 'Spot Care', 9, 'Bottles', 12, 160, 'Vanish Biz'],
+      ['Garment Hangers & Covers', 'Packaging', 240, 'Packs', 80, 12, 'Mumbai Pack Co']
+    ];
+    await db.batch(
+      seedInventory.map((item) =>
+        db
+          .prepare(
+            'INSERT INTO inventory_items (name, category, quantity, unit, min_stock, cost_per_unit, supplier) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+          .bind(...item)
+      )
+    );
+  }
+
+  if (!existingMachine) {
+    const seedMachines = [
+      ['Front-Load Washer #1', 'WM-101', 'Washer', 20, 'Running', 'LL-12345A1B', 142, '2026-12-01', 'Heavy cotton cycle'],
+      ['Front-Load Washer #2', 'WM-102', 'Washer', 15, 'Available', '', 98, '2026-12-05', 'Ready for next load'],
+      ['Tumble Steam Dryer #1', 'TD-201', 'Dryer', 20, 'Available', '', 115, '2026-12-03', 'Lint trap cleared'],
+      ['Eco Dry Clean Drum #1', 'DC-301', 'Dry Cleaner', 12, 'Maintenance', '', 64, '2026-11-18', 'Filter cleaning scheduled'],
+      ['Commercial Steam Press #1', 'SP-401', 'Steam Press', 10, 'Available', '', 210, '2026-12-10', 'Water tank full']
+    ];
+    await db.batch(
+      seedMachines.map((m) =>
+        db
+          .prepare(
+            'INSERT INTO machines (name, machine_code, type, capacity_kg, status, assigned_order_id, cycles_completed, last_serviced, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+          .bind(...m)
+      )
+    );
   }
 
   if (existingProvider) {

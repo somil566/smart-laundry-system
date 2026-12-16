@@ -4,7 +4,8 @@ import { useLoop } from '../context/LoopContext';
 import LoopLogo from './LoopLogo';
 import {
   ClipboardList, Eye, EyeOff, LogOut, Package, Store,
-  MessageSquare, Users, RefreshCw, Send, Trash2, Plus, Pencil, Check, X
+  MessageSquare, Users, RefreshCw, Send, Trash2, Plus, Pencil, Check, X,
+  Boxes, Cog, Search, PanelLeftClose, PanelLeftOpen, Menu, AlertTriangle, Minus
 } from 'lucide-react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip
@@ -115,6 +116,30 @@ export function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [messages, setMessages] = useState([]);
   const [notificationLogs, setNotificationLogs] = useState([]);
+  const [inventory, setInventory] = useState([]);
+  const [machines, setMachines] = useState([]);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingInventory, setEditingInventory] = useState(null);
+  const [newInventory, setNewInventory] = useState({
+    name: '',
+    category: 'Detergent & Wash',
+    quantity: 10,
+    unit: 'Liters',
+    min_stock: 10,
+    cost_per_unit: 180,
+    supplier: ''
+  });
+  const [editingMachine, setEditingMachine] = useState(null);
+  const [newMachine, setNewMachine] = useState({
+    name: '',
+    machine_code: '',
+    type: 'Washer',
+    capacity_kg: 15,
+    status: 'Available',
+    notes: ''
+  });
   const [replyText, setReplyText] = useState('');
   const [notifyChannel, setNotifyChannel] = useState('both');
   const [targetOrderId, setTargetOrderId] = useState('');
@@ -129,11 +154,14 @@ export function AdminDashboard() {
   const loadAll = useCallback(async () => {
     const headers = getAdminHeaders();
     try {
-      const [sRes, oRes, pRes, mRes] = await Promise.all([
+      const [sRes, oRes, pRes, mRes, invRes, machRes, nRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api${ADMIN_PATH}/stats`, { headers }),
         fetch(`${API_BASE_URL}/api${ADMIN_PATH}/orders`, { headers }),
         fetch(`${API_BASE_URL}/api/public/providers`),
-        fetch(`${API_BASE_URL}/api/messages`, { headers })
+        fetch(`${API_BASE_URL}/api/messages`, { headers }),
+        fetch(`${API_BASE_URL}/api${ADMIN_PATH}/inventory`, { headers }),
+        fetch(`${API_BASE_URL}/api${ADMIN_PATH}/machines`, { headers }),
+        fetch(`${API_BASE_URL}/api${ADMIN_PATH}/notifications`, { headers })
       ]);
       if (sRes.status === 401 || sRes.status === 403 || sRes.status === 404) {
         await adminLogout();
@@ -144,19 +172,17 @@ export function AdminDashboard() {
       if (oRes.ok) setOrders(await oRes.json());
       if (pRes.ok) setProviders(await pRes.json());
       if (mRes.ok) setMessages(await mRes.json());
+      if (invRes.ok) setInventory(await invRes.json());
+      if (machRes.ok) setMachines(await machRes.json());
+      if (nRes.ok) setNotificationLogs(await nRes.json());
 
       if (adminUser?.role === 'admin') {
-        const [uRes, aRes, nRes] = await Promise.all([
+        const [uRes, aRes] = await Promise.all([
           fetch(`${API_BASE_URL}/api${ADMIN_PATH}/users`, { headers }),
-          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/audit-logs`, { headers }),
-          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/notifications`, { headers })
+          fetch(`${API_BASE_URL}/api${ADMIN_PATH}/audit-logs`, { headers })
         ]);
         if (uRes.ok) setUsers(await uRes.json());
         if (aRes.ok) setAuditLogs(await aRes.json());
-        if (nRes.ok) setNotificationLogs(await nRes.json());
-      } else {
-        const nRes = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/notifications`, { headers });
-        if (nRes.ok) setNotificationLogs(await nRes.json());
       }
     } catch {
       toast.error('Failed to sync admin data');
@@ -383,95 +409,387 @@ export function AdminDashboard() {
     }
   };
 
+  const handleAddInventory = async (e) => {
+    e.preventDefault();
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/inventory`, {
+      method: 'POST',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(newInventory)
+    });
+    if (res.ok) {
+      toast.success('Inventory item added');
+      setNewInventory({
+        name: '',
+        category: 'Detergent & Wash',
+        quantity: 10,
+        unit: 'Liters',
+        min_stock: 10,
+        cost_per_unit: 180,
+        supplier: ''
+      });
+      loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to add inventory item');
+    }
+  };
+
+  const handleUpdateInventory = async (id, payload) => {
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/inventory/${id}`, {
+      method: 'PUT',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      toast.success('Inventory updated');
+      setEditingInventory(null);
+      loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to update inventory');
+    }
+  };
+
+  const handleDeleteInventory = async (id) => {
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/inventory/${id}`, {
+      method: 'DELETE',
+      headers: getAdminHeaders()
+    });
+    if (res.ok) {
+      toast.success('Inventory item removed');
+      loadAll();
+    }
+  };
+
+  const handleAddMachine = async (e) => {
+    e.preventDefault();
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/machines`, {
+      method: 'POST',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(newMachine)
+    });
+    if (res.ok) {
+      toast.success('Machine added');
+      setNewMachine({
+        name: '',
+        machine_code: '',
+        type: 'Washer',
+        capacity_kg: 15,
+        status: 'Available',
+        notes: ''
+      });
+      loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to add machine');
+    }
+  };
+
+  const handleUpdateMachine = async (id, payload) => {
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/machines/${id}`, {
+      method: 'PUT',
+      headers: getAdminHeaders(),
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      toast.success('Machine updated');
+      setEditingMachine(null);
+      loadAll();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.message || 'Failed to update machine');
+    }
+  };
+
+  const handleDeleteMachine = async (id) => {
+    const res = await fetch(`${API_BASE_URL}/api${ADMIN_PATH}/machines/${id}`, {
+      method: 'DELETE',
+      headers: getAdminHeaders()
+    });
+    if (res.ok) {
+      toast.success('Machine removed');
+      loadAll();
+    }
+  };
+
+  const lowStockCount = inventory.filter((item) => Number(item.quantity) <= Number(item.min_stock)).length;
+  const runningMachinesCount = machines.filter((m) => m.status === 'Running').length;
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredOrders = q
+    ? orders.filter(
+        (o) =>
+          String(o.id).toLowerCase().includes(q) ||
+          String(o.customer_name).toLowerCase().includes(q) ||
+          String(o.provider_name).toLowerCase().includes(q) ||
+          String(o.status).toLowerCase().includes(q)
+      )
+    : orders;
+  const filteredInventory = q
+    ? inventory.filter(
+        (item) =>
+          String(item.name).toLowerCase().includes(q) ||
+          String(item.category).toLowerCase().includes(q) ||
+          String(item.supplier).toLowerCase().includes(q)
+      )
+    : inventory;
+  const filteredMachines = q
+    ? machines.filter(
+        (m) =>
+          String(m.name).toLowerCase().includes(q) ||
+          String(m.machine_code).toLowerCase().includes(q) ||
+          String(m.type).toLowerCase().includes(q) ||
+          String(m.status).toLowerCase().includes(q) ||
+          String(m.assigned_order_id).toLowerCase().includes(q)
+      )
+    : machines;
+
   const tabs = [
-    { id: 'orders', label: 'Orders & Earnings', icon: Package },
-    { id: 'providers', label: 'Providers & Pricing', icon: Store },
-    { id: 'chat', label: 'Messaging (Chat / SMS / Email)', icon: MessageSquare },
+    { id: 'orders', label: 'Orders & Earnings', icon: Package, badge: orders.length },
+    { id: 'providers', label: 'Providers & Pricing', icon: Store, badge: providers.length },
+    {
+      id: 'inventory',
+      label: 'Inventory',
+      icon: Boxes,
+      badge: lowStockCount > 0 ? `${lowStockCount} Low` : inventory.length,
+      alert: lowStockCount > 0
+    },
+    {
+      id: 'machines',
+      label: 'Machinery',
+      icon: Cog,
+      badge: `${runningMachinesCount}/${machines.length}`
+    },
+    { id: 'chat', label: 'Messaging', icon: MessageSquare, badge: messages.length },
     ...(adminUser?.role === 'admin'
       ? [
-          { id: 'users', label: 'Staff & Users', icon: Users },
+          { id: 'users', label: 'Staff & Users', icon: Users, badge: users.length },
           { id: 'audit', label: 'Audit Logs', icon: ClipboardList }
         ]
       : [])
   ];
 
+  const handleSignOut = async () => {
+    await adminLogout();
+    navigate(`${ADMIN_PATH}/login`);
+  };
+
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-slate-900">
-      {/* Top Bar */}
-      <header className="bg-white border-b border-[#008080]/15 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <LoopLogo size="sm" />
+    <div className="min-h-screen bg-[#F8F9FA] text-slate-900 flex">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/30 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      {/* Left Access Bar / Sidebar */}
+      <aside
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-white border-r border-[#008080]/15 flex flex-col justify-between transition-all duration-200 shrink-0 ${
+          sidebarOpen ? 'w-64' : 'w-20'
+        } ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+      >
+        <div className="flex flex-col flex-1 overflow-y-auto">
+          <div className="h-16 px-4 border-b border-[#008080]/15 flex items-center justify-between gap-2">
+            {sidebarOpen ? <LoopLogo size="sm" /> : <span className="text-base font-bold text-[#008080] mx-auto">LL</span>}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              title={sidebarOpen ? 'Collapse access bar' : 'Expand access bar'}
+            >
+              {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={loadAll}
-              className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-              title="Refresh"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <Link
-              to="/"
-              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              Customer View
-            </Link>
-            <button
-              type="button"
-              onClick={async () => {
-                await adminLogout();
-                navigate(`${ADMIN_PATH}/login`);
-              }}
-              className="px-3 py-1.5 rounded-xl bg-rose-50 text-[#D0342C] text-xs font-semibold flex items-center gap-1"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Exit
-            </button>
+          <div className="p-3 space-y-1">
+            {sidebarOpen && (
+              <p className="px-3 pt-1 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Access Bar
+              </p>
+            )}
+            {tabs.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.id);
+                    setMobileNavOpen(false);
+                  }}
+                  title={t.label}
+                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                    active
+                      ? 'bg-[#008080] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-[#E8F3F2] hover:text-[#008080]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {sidebarOpen && <span className="truncate">{t.label}</span>}
+                  </span>
+                  {sidebarOpen && t.badge !== undefined && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : t.alert
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
-      </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* KPI Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-          {[
-            { label: 'Total Earnings', value: `₹${stats.revenue}`, accent: 'text-[#008080]' },
-            { label: 'Ongoing Orders', value: stats.ongoing, accent: 'text-slate-900' },
-            { label: 'Delivered', value: stats.completed, accent: 'text-[#22BB33]' },
-            { label: 'Total Orders', value: stats.total_orders, accent: 'text-slate-900' },
-            { label: 'Active Plans', value: stats.active_subscriptions, accent: 'text-[#008080]' }
-          ].map((k) => (
-            <div key={k.label} className="loop-card p-5">
-              <p className="text-xs font-semibold text-slate-500">{k.label}</p>
-              <p className={`text-2xl font-bold mt-1 ${k.accent}`}>{k.value}</p>
+        <div className="p-3 border-t border-slate-100 space-y-2">
+          {sidebarOpen && (
+            <div className="px-3 py-2 rounded-xl bg-[#F8F9FA] border border-slate-200/80">
+              <p className="text-xs font-bold text-slate-900 truncate">{adminUser?.name || 'Admin'}</p>
+              <p className="text-[11px] text-slate-500 capitalize">{adminUser?.role || 'staff'}</p>
             </div>
-          ))}
+          )}
+          <Link
+            to="/"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center justify-center gap-2"
+            title="Customer View"
+          >
+            <Store className="w-3.5 h-3.5 shrink-0" />
+            {sidebarOpen && <span>Customer View</span>}
+          </Link>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="w-full px-3 py-2 rounded-xl bg-rose-50 text-[#D0342C] text-xs font-semibold hover:bg-rose-100 flex items-center justify-center gap-2"
+            title="Exit"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            {sidebarOpen && <span>Exit</span>}
+          </button>
         </div>
+      </aside>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2">
-          {tabs.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
+      {/* Main Content + Top Toolbar */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="bg-white border-b border-[#008080]/15 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all ${
-                  active
-                    ? 'bg-[#008080] text-white border-[#008080]'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-[#E8F3F2]'
-                }`}
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                title="Open access bar"
               >
-                <Icon className="w-4 h-4" />
-                {t.label}
+                <Menu className="w-4 h-4" />
               </button>
-            );
-          })}
-        </div>
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search orders, inventory, machines..."
+                  className="w-full border border-slate-200 bg-[#F8F9FA] rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#008080] focus:bg-white"
+                />
+              </div>
+            </div>
+
+            {/* Quick Action Toolbar */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTab('inventory')}
+                className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#E8F3F2] text-[#008080] text-xs font-semibold hover:bg-[#d8ecea]"
+              >
+                <Plus className="w-3.5 h-3.5" /> Stock
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('machines')}
+                className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#E8F3F2] text-[#008080] text-xs font-semibold hover:bg-[#d8ecea]"
+              >
+                <Cog className="w-3.5 h-3.5" /> Machines
+              </button>
+              <button
+                type="button"
+                onClick={loadAll}
+                className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
+                title="Refresh"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+              <Link
+                to="/"
+                className="hidden md:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Customer View
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="px-3 py-1.5 rounded-xl bg-rose-50 text-[#D0342C] text-xs font-semibold flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Exit
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+          {/* KPI Row */}
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
+            {[
+              { label: 'Total Earnings', value: `₹${stats.revenue}`, accent: 'text-[#008080]' },
+              { label: 'Ongoing Orders', value: stats.ongoing, accent: 'text-slate-900' },
+              { label: 'Delivered', value: stats.completed, accent: 'text-[#22BB33]' },
+              { label: 'Active Plans', value: stats.active_subscriptions, accent: 'text-[#008080]' },
+              { label: 'Low Stock Alerts', value: lowStockCount, accent: lowStockCount > 0 ? 'text-amber-600' : 'text-emerald-600' },
+              { label: 'Machines Running', value: `${runningMachinesCount} / ${machines.length}`, accent: 'text-[#008080]' }
+            ].map((k) => (
+              <div key={k.label} className="loop-card p-4">
+                <p className="text-[11px] font-semibold text-slate-500">{k.label}</p>
+                <p className={`text-xl font-bold mt-1 ${k.accent}`}>{k.value}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Quick Pill Access Tabs (also accessible on mobile) */}
+          <div className="flex flex-wrap gap-2 lg:hidden">
+            {tabs.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-all ${
+                    active
+                      ? 'bg-[#008080] text-white border-[#008080]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-[#E8F3F2]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
 
         {/* ORDERS & EARNINGS TAB */}
         {tab === 'orders' && (
@@ -506,7 +824,7 @@ export function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {orders.map((o) => (
+                    {filteredOrders.map((o) => (
                       <tr key={o.id} className="hover:bg-slate-50">
                         <td className="px-5 py-4 font-mono font-bold text-[#008080] text-xs">#{o.id}</td>
                         <td className="px-5 py-4">
@@ -1015,6 +1333,476 @@ export function AdminDashboard() {
           </div>
         )}
 
+        {/* INVENTORY MANAGEMENT TAB */}
+        {tab === 'inventory' && (
+          <div className="space-y-6 fade-in">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="loop-card p-4">
+                <p className="text-xs font-semibold text-slate-500">Tracked Supplies</p>
+                <p className="text-2xl font-bold text-slate-900 mt-1">{inventory.length}</p>
+              </div>
+              <div className="loop-card p-4">
+                <p className="text-xs font-semibold text-slate-500">Low Stock Alerts</p>
+                <p className={`text-2xl font-bold mt-1 ${lowStockCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                  {lowStockCount}
+                </p>
+              </div>
+              <div className="loop-card p-4">
+                <p className="text-xs font-semibold text-slate-500">Stock Value</p>
+                <p className="text-2xl font-bold text-[#008080] mt-1">
+                  ₹{inventory.reduce((sum, i) => sum + Number(i.quantity || 0) * Number(i.cost_per_unit || 0), 0)}
+                </p>
+              </div>
+            </div>
+
+            <div className="loop-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-[#E8F3F2] text-xs font-bold text-[#008080] border-b border-[#008080]/15">
+                      <th className="px-4 py-3.5">Item &amp; Supplier</th>
+                      <th className="px-4 py-3.5">Category</th>
+                      <th className="px-4 py-3.5">Current Stock</th>
+                      <th className="px-4 py-3.5">Unit Cost</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredInventory.map((item) => {
+                      const isLow = Number(item.quantity) <= Number(item.min_stock);
+                      const isEditing = editingInventory?.id === item.id;
+
+                      if (isEditing) {
+                        return (
+                          <tr key={item.id} className="bg-[#F8F9FA]">
+                            <td className="px-4 py-3 space-y-1">
+                              <input
+                                type="text"
+                                value={editingInventory.name}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, name: e.target.value })}
+                                className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Supplier"
+                                value={editingInventory.supplier || ''}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, supplier: e.target.value })}
+                                className="w-full border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] bg-white"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                value={editingInventory.category}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, category: e.target.value })}
+                                className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                              />
+                            </td>
+                            <td className="px-4 py-3 flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min="0"
+                                value={editingInventory.quantity}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, quantity: e.target.value })}
+                                className="w-20 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
+                              />
+                              <input
+                                type="text"
+                                value={editingInventory.unit}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, unit: e.target.value })}
+                                className="w-20 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="number"
+                                min="0"
+                                value={editingInventory.cost_per_unit}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, cost_per_unit: e.target.value })}
+                                className="w-24 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="number"
+                                min="0"
+                                title="Minimum stock alert level"
+                                value={editingInventory.min_stock}
+                                onChange={(e) => setEditingInventory({ ...editingInventory, min_stock: e.target.value })}
+                                className="w-20 border border-slate-200 rounded-lg px-2 py-1.5 text-xs bg-white"
+                              />
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateInventory(item.id, editingInventory)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#008080] text-white text-xs font-semibold"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingInventory(null)}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600"
+                              >
+                                Cancel
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return (
+                        <tr key={item.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3.5">
+                            <p className="font-bold text-slate-900">{item.name}</p>
+                            <p className="text-[11px] text-slate-500">{item.supplier || 'Direct Supplier'}</p>
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-slate-600">{item.category}</td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateInventory(item.id, { delta: -1 })}
+                                className="w-6 h-6 rounded-md border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                                title="Use 1 unit"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="font-bold text-slate-900 min-w-[70px] text-center">
+                                {item.quantity} {item.unit}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateInventory(item.id, { delta: 5 })}
+                                className="px-1.5 h-6 rounded-md bg-[#E8F3F2] text-[#008080] text-[11px] font-bold hover:bg-[#d7ecea]"
+                                title="Restock +5"
+                              >
+                                +5
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-semibold text-slate-700">₹{item.cost_per_unit}</td>
+                          <td className="px-4 py-3.5">
+                            {isLow ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">
+                                <AlertTriangle className="w-3 h-3" /> Low (min {item.min_stock})
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                                In Stock
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingInventory({ ...item })}
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#008080]"
+                              title="Edit item"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {adminUser?.role === 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteInventory(item.id)}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg"
+                                title="Delete item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddInventory} className="loop-card p-6 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Add Inventory Supply</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+                <input
+                  required
+                  type="text"
+                  placeholder="Item Name"
+                  value={newInventory.name}
+                  onChange={(e) => setNewInventory({ ...newInventory, name: e.target.value })}
+                  className="lg:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Category"
+                  value={newInventory.category}
+                  onChange={(e) => setNewInventory({ ...newInventory, category: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  placeholder="Qty"
+                  value={newInventory.quantity}
+                  onChange={(e) => setNewInventory({ ...newInventory, quantity: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Unit (Liters)"
+                  value={newInventory.unit}
+                  onChange={(e) => setNewInventory({ ...newInventory, unit: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Cost ₹/unit"
+                  value={newInventory.cost_per_unit}
+                  onChange={(e) => setNewInventory({ ...newInventory, cost_per_unit: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <button type="submit" className="loop-btn-primary py-2 text-xs flex items-center justify-center gap-1">
+                  <Plus className="w-4 h-4" /> Add Stock
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* MACHINERY MANAGEMENT TAB */}
+        {tab === 'machines' && (
+          <div className="space-y-6 fade-in">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {[
+                { label: 'Total Machines', value: machines.length, color: 'text-slate-900' },
+                { label: 'Running Now', value: machines.filter((m) => m.status === 'Running').length, color: 'text-[#008080]' },
+                { label: 'Available', value: machines.filter((m) => m.status === 'Available').length, color: 'text-emerald-600' },
+                { label: 'Maintenance', value: machines.filter((m) => m.status === 'Maintenance').length, color: 'text-amber-600' }
+              ].map((stat) => (
+                <div key={stat.label} className="loop-card p-4">
+                  <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
+                  <p className={`text-2xl font-bold mt-1 ${stat.color}`}>{stat.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredMachines.map((m) => {
+                const isEditing = editingMachine?.id === m.id;
+                if (isEditing) {
+                  return (
+                    <div key={m.id} className="loop-card p-5 space-y-3 border-[#008080]/40 bg-white">
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs font-bold uppercase text-[#008080]">Edit Machine</span>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateMachine(m.id, editingMachine)}
+                            className="px-3 py-1.5 rounded-lg bg-[#008080] text-white text-xs font-semibold"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMachine(null)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          placeholder="Machine Name"
+                          value={editingMachine.name}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, name: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Code (WM-101)"
+                          value={editingMachine.machine_code}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, machine_code: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        />
+                        <select
+                          value={editingMachine.type}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, type: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        >
+                          {['Washer', 'Dryer', 'Dry Cleaner', 'Steam Press', 'Folder'].map((tp) => (
+                            <option key={tp} value={tp}>{tp}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Capacity (kg)"
+                          value={editingMachine.capacity_kg}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, capacity_kg: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Last Serviced (YYYY-MM-DD)"
+                          value={editingMachine.last_serviced || ''}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, last_serviced: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Notes"
+                          value={editingMachine.notes || ''}
+                          onChange={(e) => setEditingMachine({ ...editingMachine, notes: e.target.value })}
+                          className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+
+                const badgeColor =
+                  m.status === 'Running'
+                    ? 'bg-[#E8F3F2] text-[#008080]'
+                    : m.status === 'Available'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : m.status === 'Maintenance'
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'bg-slate-100 text-slate-500';
+
+                return (
+                  <div key={m.id} className="loop-card p-5 space-y-3">
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                            {m.machine_code}
+                          </span>
+                          <h3 className="font-bold text-slate-900 text-sm">{m.name}</h3>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {m.type} • {m.capacity_kg} kg • {m.cycles_completed || 0} cycles
+                          {m.last_serviced ? ` • Serviced ${m.last_serviced}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeColor}`}>
+                          {m.status}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingMachine({ ...m })}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#008080]"
+                          title="Edit machine"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {adminUser?.role === 'admin' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMachine(m.id)}
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                            title="Delete machine"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+                      <select
+                        value={m.status}
+                        onChange={(e) => handleUpdateMachine(m.id, { status: e.target.value })}
+                        className="border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold bg-[#F8F9FA]"
+                      >
+                        {['Available', 'Running', 'Maintenance', 'Offline'].map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={m.assigned_order_id || ''}
+                        onChange={(e) =>
+                          handleUpdateMachine(m.id, {
+                            assigned_order_id: e.target.value,
+                            status: e.target.value ? 'Running' : 'Available'
+                          })
+                        }
+                        className="border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs bg-[#F8F9FA]"
+                      >
+                        <option value="">Unassigned (Idle)</option>
+                        {orders
+                          .filter((o) => o.status !== 'Delivered' && o.status !== 'Rejected')
+                          .map((o) => (
+                            <option key={o.id} value={o.id}>
+                              Order #{o.id} ({o.customer_name})
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateMachine(m.id, { increment_cycle: true })}
+                        className="px-3 py-1.5 rounded-xl border border-[#008080]/30 text-[#008080] text-xs font-semibold hover:bg-[#E8F3F2]"
+                      >
+                        +1 Cycle Done
+                      </button>
+                    </div>
+                    {m.notes && <p className="text-[11px] text-slate-500">{m.notes}</p>}
+                  </div>
+                );
+              })}
+            </div>
+
+            <form onSubmit={handleAddMachine} className="loop-card p-6 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Add Laundry Machine</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <input
+                  required
+                  type="text"
+                  placeholder="Machine Name"
+                  value={newMachine.name}
+                  onChange={(e) => setNewMachine({ ...newMachine, name: e.target.value })}
+                  className="lg:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Code (WM-103)"
+                  value={newMachine.machine_code}
+                  onChange={(e) => setNewMachine({ ...newMachine, machine_code: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <select
+                  value={newMachine.type}
+                  onChange={(e) => setNewMachine({ ...newMachine, type: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                >
+                  {['Washer', 'Dryer', 'Dry Cleaner', 'Steam Press', 'Folder'].map((tp) => (
+                    <option key={tp} value={tp}>{tp}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Capacity (kg)"
+                  value={newMachine.capacity_kg}
+                  onChange={(e) => setNewMachine({ ...newMachine, capacity_kg: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <button type="submit" className="loop-btn-primary py-2 text-xs flex items-center justify-center gap-1">
+                  <Plus className="w-4 h-4" /> Add Machine
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         {/* AUDIT LOGS TAB */}
         {tab === 'audit' && (
           <div className="loop-card overflow-hidden fade-in">
@@ -1051,7 +1839,8 @@ export function AdminDashboard() {
             </div>
           </div>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

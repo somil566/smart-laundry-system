@@ -308,6 +308,36 @@ const ensureSchema = async () => {
         )
     `);
 
+    await dbPromise.execute(`
+        CREATE TABLE IF NOT EXISTS inventory_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            category TEXT DEFAULT 'Detergent & Wash',
+            quantity REAL DEFAULT 0,
+            unit TEXT DEFAULT 'Liters',
+            min_stock REAL DEFAULT 10,
+            cost_per_unit REAL DEFAULT 0,
+            supplier TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    await dbPromise.execute(`
+        CREATE TABLE IF NOT EXISTS machines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            machine_code TEXT NOT NULL,
+            type TEXT DEFAULT 'Washer',
+            capacity_kg REAL DEFAULT 15,
+            status TEXT CHECK(status IN ('Running', 'Available', 'Maintenance', 'Offline')) DEFAULT 'Available',
+            assigned_order_id TEXT DEFAULT '',
+            cycles_completed INTEGER DEFAULT 0,
+            last_serviced TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
     // Seed Admin + Sample Customer John Michael if missing
     const [admins] = await dbPromise.execute('SELECT id FROM users WHERE role = "admin" LIMIT 1');
     if (admins.length === 0) {
@@ -390,6 +420,40 @@ const ensureSchema = async () => {
             await dbPromise.execute(
                 'INSERT INTO order_updates (order_id, status, note) VALUES (?, ?, ?)',
                 [o.id, 'Order Confirm', 'Booking confirmed by Laundry Loop']
+            );
+        }
+    }
+
+    const [existingInv] = await dbPromise.execute('SELECT id FROM inventory_items LIMIT 1');
+    if (existingInv.length === 0) {
+        const seedInventory = [
+            ['Liquid Detergent (Pro)', 'Detergent & Wash', 42, 'Liters', 15, 180, 'Surf Pro Supply'],
+            ['Fabric Softener & Freshner', 'Conditioner', 28, 'Liters', 10, 210, 'Comfort Commercial'],
+            ['Eco Dry Clean Solvent', 'Dry Cleaning', 18, 'Liters', 8, 420, 'EcoClean Chem'],
+            ['Stain Remover Spray', 'Spot Care', 9, 'Bottles', 12, 160, 'Vanish Biz'],
+            ['Garment Hangers & Covers', 'Packaging', 240, 'Packs', 80, 12, 'Mumbai Pack Co']
+        ];
+        for (const item of seedInventory) {
+            await dbPromise.execute(
+                'INSERT INTO inventory_items (name, category, quantity, unit, min_stock, cost_per_unit, supplier) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                item
+            );
+        }
+    }
+
+    const [existingMachines] = await dbPromise.execute('SELECT id FROM machines LIMIT 1');
+    if (existingMachines.length === 0) {
+        const seedMachines = [
+            ['Front-Load Washer #1', 'WM-101', 'Washer', 20, 'Running', 'LL-12345A1B', 142, '2026-12-01', 'Heavy cotton cycle'],
+            ['Front-Load Washer #2', 'WM-102', 'Washer', 15, 'Available', '', 98, '2026-12-05', 'Ready for next load'],
+            ['Tumble Steam Dryer #1', 'TD-201', 'Dryer', 20, 'Available', '', 115, '2026-12-03', 'Lint trap cleared'],
+            ['Eco Dry Clean Drum #1', 'DC-301', 'Dry Cleaner', 12, 'Maintenance', '', 64, '2026-11-18', 'Filter cleaning scheduled'],
+            ['Commercial Steam Press #1', 'SP-401', 'Steam Press', 10, 'Available', '', 210, '2026-12-10', 'Water tank full']
+        ];
+        for (const m of seedMachines) {
+            await dbPromise.execute(
+                'INSERT INTO machines (name, machine_code, type, capacity_kg, status, assigned_order_id, cycles_completed, last_serviced, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                m
             );
         }
     }

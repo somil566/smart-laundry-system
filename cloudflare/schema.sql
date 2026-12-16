@@ -141,3 +141,29 @@ CREATE TABLE IF NOT EXISTS notification_logs (
   error_detail TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category TEXT DEFAULT 'Detergent & Wash',
+  quantity REAL DEFAULT 0,
+  unit TEXT DEFAULT 'Liters',
+  min_stock REAL DEFAULT 10,
+  cost_per_unit REAL DEFAULT 0,
+  supplier TEXT DEFAULT '',
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS machines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  machine_code TEXT NOT NULL,
+  type TEXT DEFAULT 'Washer',
+  capacity_kg REAL DEFAULT 15,
+  status TEXT CHECK(status IN ('Running', 'Available', 'Maintenance', 'Offline')) DEFAULT 'Available',
+  assigned_order_id TEXT DEFAULT '',
+  cycles_completed INTEGER DEFAULT 0,
+  last_serviced TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

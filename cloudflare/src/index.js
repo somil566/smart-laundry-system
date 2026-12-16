@@ -1401,9 +1401,177 @@ export default {
           ).results || [];
           return json(logs);
         }
+
+        // --- Inventory Management ---
+        if (subPath === '/inventory' && request.method === 'GET') {
+          const rows = (await env.DB.prepare('SELECT * FROM inventory_items ORDER BY id DESC').all()).results || [];
+          return json(rows);
+        }
+
+        if (subPath === '/inventory' && request.method === 'POST') {
+          const { name, category, quantity, unit, min_stock, cost_per_unit, supplier } = await readBody(request);
+          if (!name || !String(name).trim()) {
+            return json({ message: 'Item name is required' }, 400);
+          }
+          const res = await env.DB.prepare(
+            `INSERT INTO inventory_items (name, category, quantity, unit, min_stock, cost_per_unit, supplier)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              String(name).trim(),
+              (category || 'Detergent & Wash').trim(),
+              Math.max(0, Number(quantity || 0)),
+              (unit || 'Liters').trim(),
+              Math.max(0, Number(min_stock ?? 10)),
+              Math.max(0, Number(cost_per_unit || 0)),
+              (supplier || '').trim()
+            )
+            .run();
+          const newId = res.meta?.last_row_id;
+          await logAdminAudit(env, auth.userId, 'INVENTORY_CREATED', { id: newId, name });
+          const created = await env.DB.prepare('SELECT * FROM inventory_items WHERE id = ?').bind(newId).first();
+          return json(created, 201);
+        }
+
+        const invMatch = subPath.match(/^\/inventory\/(\d+)$/);
+        if (invMatch && request.method === 'PUT') {
+          const itemId = Number(invMatch[1]);
+          const current = await env.DB.prepare('SELECT * FROM inventory_items WHERE id = ?').bind(itemId).first();
+          if (!current) return json({ message: 'Inventory item not found' }, 404);
+
+          const { name, category, quantity, delta, unit, min_stock, cost_per_unit, supplier } = await readBody(request);
+          let nextQty = current.quantity;
+          if (delta !== undefined && delta !== '') {
+            nextQty = Math.max(0, Number(current.quantity) + Number(delta));
+          } else if (quantity !== undefined && quantity !== '') {
+            nextQty = Math.max(0, Number(quantity));
+          }
+
+          await env.DB.prepare(
+            `UPDATE inventory_items
+             SET name = ?, category = ?, quantity = ?, unit = ?, min_stock = ?, cost_per_unit = ?, supplier = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+            .bind(
+              name ? String(name).trim() : current.name,
+              category ? String(category).trim() : current.category,
+              nextQty,
+              unit ? String(unit).trim() : current.unit,
+              min_stock !== undefined && min_stock !== '' ? Math.max(0, Number(min_stock)) : current.min_stock,
+              cost_per_unit !== undefined && cost_per_unit !== '' ? Math.max(0, Number(cost_per_unit)) : current.cost_per_unit,
+              supplier !== undefined ? String(supplier).trim() : current.supplier,
+              itemId
+            )
+            .run();
+          await logAdminAudit(env, auth.userId, 'INVENTORY_UPDATED', { id: itemId, quantity: nextQty });
+          const updated = await env.DB.prepare('SELECT * FROM inventory_items WHERE id = ?').bind(itemId).first();
+          return json(updated);
+        }
+
+        // --- Machinery Management ---
+        if (subPath === '/machines' && request.method === 'GET') {
+          const rows = (await env.DB.prepare('SELECT * FROM machines ORDER BY id ASC').all()).results || [];
+          return json(rows);
+        }
+
+        if (subPath === '/machines' && request.method === 'POST') {
+          const { name, machine_code, type, capacity_kg, status, assigned_order_id, last_serviced, notes } =
+            await readBody(request);
+          if (!name || !String(name).trim()) {
+            return json({ message: 'Machine name is required' }, 400);
+          }
+          const allowedStatuses = ['Running', 'Available', 'Maintenance', 'Offline'];
+          const safeStatus = allowedStatuses.includes(status) ? status : 'Available';
+          const code = (machine_code || `MC-${Math.floor(100 + Math.random() * 900)}`).trim().toUpperCase();
+          const res = await env.DB.prepare(
+            `INSERT INTO machines (name, machine_code, type, capacity_kg, status, assigned_order_id, last_serviced, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+            .bind(
+              String(name).trim(),
+              code,
+              (type || 'Washer').trim(),
+              Math.max(1, Number(capacity_kg || 15)),
+              safeStatus,
+              (assigned_order_id || '').trim(),
+              (last_serviced || '').trim(),
+              (notes || '').trim()
+            )
+            .run();
+          const newId = res.meta?.last_row_id;
+          await logAdminAudit(env, auth.userId, 'MACHINE_CREATED', { id: newId, name, code });
+          const created = await env.DB.prepare('SELECT * FROM machines WHERE id = ?').bind(newId).first();
+          return json(created, 201);
+        }
+
+        const machineMatch = subPath.match(/^\/machines\/(\d+)$/);
+        if (machineMatch && request.method === 'PUT') {
+          const machineId = Number(machineMatch[1]);
+          const current = await env.DB.prepare('SELECT * FROM machines WHERE id = ?').bind(machineId).first();
+          if (!current) return json({ message: 'Machine not found' }, 404);
+
+          const {
+            name,
+            machine_code,
+            type,
+            capacity_kg,
+            status,
+            assigned_order_id,
+            cycles_completed,
+            increment_cycle,
+            last_serviced,
+            notes
+          } = await readBody(request);
+          const allowedStatuses = ['Running', 'Available', 'Maintenance', 'Offline'];
+          if (status && !allowedStatuses.includes(status)) {
+            return json({ message: `Status must be one of: ${allowedStatuses.join(', ')}` }, 400);
+          }
+
+          const nextCycles = increment_cycle
+            ? Number(current.cycles_completed || 0) + 1
+            : cycles_completed !== undefined && cycles_completed !== ''
+              ? Math.max(0, Number(cycles_completed))
+              : current.cycles_completed;
+
+          await env.DB.prepare(
+            `UPDATE machines
+             SET name = ?, machine_code = ?, type = ?, capacity_kg = ?, status = ?, assigned_order_id = ?, cycles_completed = ?, last_serviced = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+            .bind(
+              name ? String(name).trim() : current.name,
+              machine_code ? String(machine_code).trim().toUpperCase() : current.machine_code,
+              type ? String(type).trim() : current.type,
+              capacity_kg !== undefined && capacity_kg !== '' ? Math.max(1, Number(capacity_kg)) : current.capacity_kg,
+              status || current.status,
+              assigned_order_id !== undefined ? String(assigned_order_id).trim() : current.assigned_order_id,
+              nextCycles,
+              last_serviced !== undefined ? String(last_serviced).trim() : current.last_serviced,
+              notes !== undefined ? String(notes).trim() : current.notes,
+              machineId
+            )
+            .run();
+          await logAdminAudit(env, auth.userId, 'MACHINE_UPDATED', { id: machineId, status: status || current.status });
+          const updated = await env.DB.prepare('SELECT * FROM machines WHERE id = ?').bind(machineId).first();
+          return json(updated);
+        }
         // Strict Admin-Only Operations
         if (auth.userRole !== 'admin') {
           return json({ message: 'Forbidden: Admin access required' }, 403);
+        }
+
+        if (invMatch && request.method === 'DELETE') {
+          const itemId = Number(invMatch[1]);
+          await env.DB.prepare('DELETE FROM inventory_items WHERE id = ?').bind(itemId).run();
+          await logAdminAudit(env, auth.userId, 'INVENTORY_DELETED', { id: itemId });
+          return json({ success: true });
+        }
+
+        if (machineMatch && request.method === 'DELETE') {
+          const machineId = Number(machineMatch[1]);
+          await env.DB.prepare('DELETE FROM machines WHERE id = ?').bind(machineId).run();
+          await logAdminAudit(env, auth.userId, 'MACHINE_DELETED', { id: machineId });
+          return json({ success: true });
         }
 
         if (adminOrderMatch && request.method === 'DELETE') {

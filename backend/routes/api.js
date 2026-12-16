@@ -4,6 +4,7 @@ const authController = require('../controllers/authController');
 const providerController = require('../controllers/providerController');
 const orderController = require('../controllers/orderController');
 const chatController = require('../controllers/chatController');
+const operationsController = require('../controllers/operationsController');
 const {
     verifyToken,
     optionalAuth,
@@ -61,5 +62,15 @@ router.post(`${adminPrefix}/users`, requireAdminGate, verifyToken, isAdmin, auth
 router.delete(`${adminPrefix}/users/:id`, requireAdminGate, verifyToken, isAdmin, authController.deleteUser);
 router.get(`${adminPrefix}/audit-logs`, requireAdminGate, verifyToken, isAdmin, authController.getAuditLogs);
 router.get(`${adminPrefix}/notifications`, requireAdminGate, verifyToken, isProviderOrAdmin, authController.getNotificationLogs);
+
+router.get(`${adminPrefix}/inventory`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.getInventory);
+router.post(`${adminPrefix}/inventory`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.createInventoryItem);
+router.put(`${adminPrefix}/inventory/:id`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.updateInventoryItem);
+router.delete(`${adminPrefix}/inventory/:id`, requireAdminGate, verifyToken, isAdmin, operationsController.deleteInventoryItem);
+
+router.get(`${adminPrefix}/machines`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.getMachines);
+router.post(`${adminPrefix}/machines`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.createMachine);
+router.put(`${adminPrefix}/machines/:id`, requireAdminGate, verifyToken, isProviderOrAdmin, operationsController.updateMachine);
+router.delete(`${adminPrefix}/machines/:id`, requireAdminGate, verifyToken, isAdmin, operationsController.deleteMachine);
 
 module.exports = router;
