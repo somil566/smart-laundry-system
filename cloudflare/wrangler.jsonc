@@ -1,10 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "laundry-loop",
+  "name": "smart-laundry-system",
   "main": "src/index.js",
   "compatibility_date": "2026-09-28",
   "compatibility_flags": ["nodejs_compat"],
-  "account_id": "280f8b427eba6329985b0439b3800a92",
+  "account_id": "0d66e6ec525d5c1e56b58371ddd8c052",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -31,7 +31,7 @@
     {
       "binding": "DB",
       "database_name": "laundry-loop-db",
-      "database_id": "7ab8d904-c561-4ea7-a5da-a5e70a84e814"
+      "database_id": "066a2fca-0e26-4831-80ac-5365459b9acd"
     }
   ]
 }
