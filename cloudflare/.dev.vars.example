@@ -3,8 +3,10 @@ ADMIN_ENCRYPTION_KEY=replace-with-64-char-hex-aes-key
 ADMIN_SECRET_PATH=/ll-portal-secret
 ADMIN_GATE_KEY=replace-with-32-char-hex-gate-key
 
-# Optional: Google Sign-In + Email (Resend) + SMS (Fast2SMS / Twilio)
+# Optional: Google Sign-In + Email (Brevo / Resend) + SMS (Fast2SMS / Twilio)
 # GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
+# BREVO_API_KEY=xkeysib-xxxxxxxxx
+# BREVO_SENDER_EMAIL=somilmittal946@gmail.com
 # RESEND_API_KEY=re_xxxxxxxxx
 # RESEND_FROM_EMAIL=Laundry Loop <onboarding@resend.dev>
 # FAST2SMS_API_KEY=your-fast2sms-api-key

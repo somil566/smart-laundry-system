@@ -20,9 +20,48 @@ async function sendEmail({ to, subject, text, html }, env = process.env) {
   if (!to || !String(to).includes('@')) {
     return { ok: false, provider: 'none', status: 'skipped', error: 'Missing recipient email' };
   }
+
+  const htmlBody =
+    html || `<div style="font-family:sans-serif;line-height:1.5">${String(text).replace(/\n/g, '<br/>')}</div>`;
+
+  // Prefer Brevo HTTP API (allows single verified Gmail sender without a custom domain)
+  if (env.BREVO_API_KEY) {
+    const senderEmail = (env.BREVO_SENDER_EMAIL || 'somilmittal946@gmail.com').trim();
+    const senderName = (env.BREVO_SENDER_NAME || 'Laundry Loop').trim();
+    try {
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': env.BREVO_API_KEY,
+          'Content-Type': 'application/json',
+          accept: 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: String(to).trim() }],
+          subject,
+          textContent: String(text),
+          htmlContent: htmlBody
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          provider: 'brevo',
+          status: 'failed',
+          error: data.message || `HTTP ${res.status}`
+        };
+      }
+      return { ok: true, provider: 'brevo', status: 'sent', id: data.messageId };
+    } catch (err) {
+      return { ok: false, provider: 'brevo', status: 'failed', error: err.message };
+    }
+  }
+
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey) {
-    return { ok: false, provider: 'resend', status: 'not_configured', error: 'RESEND_API_KEY not set' };
+    return { ok: false, provider: 'email', status: 'not_configured', error: 'BREVO_API_KEY or RESEND_API_KEY not set' };
   }
   const from = env.RESEND_FROM_EMAIL || 'Laundry Loop <onboarding@resend.dev>';
   try {
@@ -37,7 +76,7 @@ async function sendEmail({ to, subject, text, html }, env = process.env) {
         to: [String(to).trim()],
         subject,
         text,
-        html: html || `<div style="font-family:sans-serif;line-height:1.5">${String(text).replace(/\n/g, '<br/>')}</div>`
+        html: htmlBody
       })
     });
     const data = await res.json().catch(() => ({}));

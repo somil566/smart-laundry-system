@@ -95,7 +95,7 @@ const getAuthProvidersConfig = (req, res) => {
         googleEnabled: Boolean(googleClientId),
         googleClientId,
         emailOtpEnabled: true,
-        emailDeliveryConfigured: Boolean(process.env.RESEND_API_KEY),
+        emailDeliveryConfigured: Boolean(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY),
         smsDeliveryConfigured: smsConfigured
     });
 };

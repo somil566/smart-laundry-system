@@ -380,7 +380,7 @@ export default {
           googleEnabled: Boolean(googleClientId),
           googleClientId,
           emailOtpEnabled: true,
-          emailDeliveryConfigured: Boolean(env.RESEND_API_KEY),
+          emailDeliveryConfigured: Boolean(env.BREVO_API_KEY || env.RESEND_API_KEY),
           smsDeliveryConfigured: smsConfigured
         });
       }
